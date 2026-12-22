@@ -30,7 +30,6 @@ jobs:
           repository: zommapunch/zommaedge
           token: ${{ secrets.ZO_TOKEN }}
           ref: main
-          ref: main
           fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
