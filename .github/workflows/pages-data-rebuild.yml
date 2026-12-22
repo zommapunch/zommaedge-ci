@@ -27,7 +27,7 @@ jobs:
     steps:
       - name: Fire the Pages deploy hook if data changed
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
           HOOK: ${{ secrets.PAGES_DEPLOY_HOOK }}
         run: |
           set -euo pipefail
@@ -40,11 +40,15 @@ jobs:
             s=$(date -u -d "$t" +%s)
             if [ "$s" -gt "$newest" ]; then newest=$s; fi
           done
-          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages-data-rebuild.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].run_started_at // ""' 2>/dev/null || true)
-          last_s=0
-          if [ -n "$last" ]; then last_s=$(date -u -d "$last" +%s); fi
-          echo "newest data commit: $(date -u -d "@$newest" +%FT%TZ) | last successful check: $(date -u -d "@$last_s" +%FT%TZ)"
-          if [ "$newest" -gt "$last_s" ]; then
+          # A window rather than a lookup of the last successful check: this
+          # workflow runs in a public runner repo, and its token cannot read the
+          # private repo's Actions runs. Data younger than the window means the
+          # branches moved since the previous hourly slot.
+          now=$(date -u +%s)
+          window=$(( 90 * 60 ))
+          floor=$(( now - window ))
+          echo "newest data commit: $(date -u -d "@$newest" +%FT%TZ) | window floor: $(date -u -d "@$floor" +%FT%TZ)"
+          if [ "$newest" -gt "$floor" ]; then
             code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$HOOK")
             echo "deploy hook responded HTTP $code"
             # 200 means a build was queued. 304 means one is already running for
