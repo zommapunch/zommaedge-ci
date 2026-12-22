@@ -33,6 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_REPOSITORY: zommapunch/zommaedge
+      # Per-minute Telegram pushes are OFF at the user's request (22 Dec).
+      # The send path is unchanged; this one line makes it print instead of send.
+      # Delete this line to turn the pushes back on.
+      GEX_PUSH_DRY_RUN: "1"
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
