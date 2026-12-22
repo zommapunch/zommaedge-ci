@@ -35,7 +35,7 @@ jobs:
           branches="alerts book cash deliv fiihist live oi oihist oirec scans term term1m weeks world"
           newest=0
           for b in $branches; do
-            t=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=$b&per_page=1" --jq '.[0].commit.committer.date' 2>/dev/null || true)
+            t=$(gh api "repos/zommapunch/zommaedge/commits?sha=$b&per_page=1" --jq '.[0].commit.committer.date' 2>/dev/null || true)
             [ -z "$t" ] && continue
             s=$(date -u -d "$t" +%s)
             if [ "$s" -gt "$newest" ]; then newest=$s; fi
