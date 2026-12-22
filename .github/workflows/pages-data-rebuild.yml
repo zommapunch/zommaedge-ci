@@ -1,0 +1,58 @@
+name: pages-data-rebuild
+
+# Cloudflare Pages rebuilds the production site only when main changes.
+# The data lives on the other branches. Since the edge proxies /d/ straight
+# from the branch, this is only a backstop: it checks hourly and fires the
+# deploy hook when any data branch has a newer commit than the last check.
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: pages-data-rebuild
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 10
+    steps:
+      - name: Fire the Pages deploy hook if data changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOOK: ${{ secrets.PAGES_DEPLOY_HOOK }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HOOK:-}" ]; then echo "PAGES_DEPLOY_HOOK secret is missing"; exit 1; fi
+          branches="alerts book cash deliv fiihist live oi oihist oirec scans term term1m weeks world"
+          newest=0
+          for b in $branches; do
+            t=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=$b&per_page=1" --jq '.[0].commit.committer.date' 2>/dev/null || true)
+            [ -z "$t" ] && continue
+            s=$(date -u -d "$t" +%s)
+            if [ "$s" -gt "$newest" ]; then newest=$s; fi
+          done
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages-data-rebuild.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].run_started_at // ""' 2>/dev/null || true)
+          last_s=0
+          if [ -n "$last" ]; then last_s=$(date -u -d "$last" +%s); fi
+          echo "newest data commit: $(date -u -d "@$newest" +%FT%TZ) | last successful check: $(date -u -d "@$last_s" +%FT%TZ)"
+          if [ "$newest" -gt "$last_s" ]; then
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$HOOK")
+            echo "deploy hook responded HTTP $code"
+            # 200 means a build was queued. 304 means one is already running for
+            # this branch, which will clone the data branches as it builds.
+            case "$code" in
+              200|304) ;;
+              *) echo "deploy hook did not accept the request"; exit 1 ;;
+            esac
+          else
+            echo "no data change since the last rebuild; nothing to do"
+          fi

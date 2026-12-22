@@ -1,0 +1,84 @@
+name: Delivery, deals and build-up daily
+
+# The daily append for the delivery series, the bulk and block deal files and
+# the OI x price build-up board. Runs after the close on every trading day and
+# only ever extends what the backfill has already written.
+
+on:
+  schedule:
+    - cron: '30 12 * * 1-5'   # 18:00 IST
+    - cron: '0 15 * * 1-5'    # 20:30 IST, second try for a late bhavcopy
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deliv-daily
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Append today's delivery, deals and build-up
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git config user.name "deliv-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin deliv || true
+          git worktree remove --force /tmp/dwt 2>/dev/null || true
+          rm -rf /tmp/dwt
+          git worktree add -q -B deliv /tmp/dwt origin/deliv
+          python3 scripts/delivery_fetch.py --out /tmp/dwt --days 40
+          python3 scripts/deals_fetch.py --out /tmp/dwt
+          python3 scripts/signals_fetch.py --out /tmp/dwt
+          cd /tmp/dwt
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -q -m "Delivery daily $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push -q origin deliv
+          fi
+      - name: Indicator snapshot and scan replay, from the same daily series
+        # The only two end-of-day files nothing else regenerates. Both are built
+        # from the deliv branch's own d/<SYMBOL>.json series, so they run here,
+        # after that series has been extended, rather than as a tenth workflow.
+        if: always()
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          set -e
+          git config user.name "deliv-bot"
+          git config user.email "actions@users.noreply.github.com"
+          if [ ! -d /tmp/dwt/d ]; then
+            git fetch -q origin deliv || true
+            git worktree remove --force /tmp/dwt 2>/dev/null || true
+            rm -rf /tmp/dwt
+            git worktree add -q -B deliv /tmp/dwt origin/deliv
+          fi
+          git checkout -B eod-refresh
+          mkdir -p deliv
+          python3 scripts/indicators_fetch.py --dir /tmp/dwt/d --out deliv --limit 240
+          python3 scripts/scan_replay.py --dir /tmp/dwt/d --out deliv --symbols 240
+          git add deliv/indicators.json deliv/scanbacktest.json
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -q -m "Indicators and scan replay $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git pull -q --rebase origin main
+            git push -q origin HEAD:main
+          fi

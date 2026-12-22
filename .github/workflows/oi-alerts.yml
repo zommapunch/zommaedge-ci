@@ -1,0 +1,57 @@
+name: OI alerts
+
+# One alert a side a day to @instinctbyabhi_bot: a strike near the money whose
+# open interest is being built hard against its own recent average. Reads the
+# published chain and the five-minute recorder snapshots; it never calls NSE.
+#
+# Thresholds and the reasoning live in scripts/oi_alerts.py. Two starts per
+# session, each looping internally, because GitHub's scheduler misses slots on
+# this repo (same pattern as oi-chain.yml and gex-push.yml).
+#
+# Dispatch by hand: mode=once (one pass), test (send one line marked test),
+# dry (print, send nothing).
+
+on:
+  schedule:
+    - cron: '50 3 * * 1-5'   # 09:20 IST
+    - cron: '10 6 * * 1-5'   # 11:40 IST, covers a missed first start
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "loop, once (one pass now), test (one line marked test), dry (print only)"
+        default: "loop"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: oi-alerts
+  cancel-in-progress: false
+
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Watch the chain, 09:15-15:35 IST
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          case "${{ inputs.mode }}" in
+            once) python3 scripts/oi_alerts.py --once ;;
+            test) python3 scripts/oi_alerts.py --test ;;
+            dry)  python3 scripts/oi_alerts.py --once --dry ;;
+            *)    python3 scripts/oi_alerts.py --loop ;;
+          esac

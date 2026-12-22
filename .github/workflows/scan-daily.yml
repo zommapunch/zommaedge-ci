@@ -1,0 +1,55 @@
+name: Zomma Scanner sheet
+
+# Draws the daily A4 sheet - his three Chartink scans, priced from today's
+# bars - and publishes it to the `scans` branch as YYYY-MM-DD.png plus
+# latest.png. Runs at 16:00 IST, just after the close, so the sheet he opens
+# in the evening is the day's.
+
+on:
+  schedule:
+    - cron: '30 10 * * 1-5'   # 16:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan-sheet
+  cancel-in-progress: false
+
+jobs:
+  sheet:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Dependencies
+        run: pip install --quiet pillow matplotlib
+      - name: Draw the sheet
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          python3 scripts/scan_sheet.py --out /tmp/scans --date "$(TZ=Asia/Kolkata date +%F)"
+      - name: Publish to the scans branch
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          set -e
+          cd /tmp && rm -rf pub && mkdir pub && cd pub
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q origin scans; then git checkout -q -B scans origin/scans; else git checkout -q --orphan scans; fi
+          cp /tmp/scans/*.png /tmp/scans/index.json .
+          git config user.name "Instinct Agent"
+          git config user.email "agent@instinct.com"
+          git add -A
+          git commit -q -m "Zomma Scanner sheet $(date -u +%F)" || echo "nothing to publish"
+          git push origin scans

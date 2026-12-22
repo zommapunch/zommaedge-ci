@@ -1,0 +1,77 @@
+name: Green / red streaks
+
+# Three-day (and longer) runs of up or down closes, per stock, read from the
+# delivery series we already publish on the deliv branch (d/<SYMBOL>.json) so
+# this job never touches the NSE archive that throttles datacenter requests.
+# Publishes streaks.json twice from one computation: at the root of the deliv
+# branch (what the bot reads), and under deliv/ on main so
+# https://zommapunch.github.io/zommaedge/deliv/streaks.json resolves.
+# Runs after the 16:00 sheet, with a second try at 19:45.
+
+on:
+  schedule:
+    - cron: '45 10 * * 1-5'   # 16:15 IST
+    - cron: '15 14 * * 1-5'   # 19:45 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: streaks
+  cancel-in-progress: false
+
+jobs:
+  streaks:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compute once, then publish to both branches
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          set -e
+          git config user.name "streak-bot"
+          git config user.email "actions@users.noreply.github.com"
+
+          git fetch -q origin deliv
+          git worktree remove --force /tmp/dwt 2>/dev/null || true
+          rm -rf /tmp/dwt
+          git worktree add -q -B deliv /tmp/dwt origin/deliv
+
+          # one computation, from the delivery series already on the branch
+          python3 scripts/streaks_fetch.py --dir /tmp/dwt/d --out /tmp --min 3
+
+          # 1) the branch copy the bot reads
+          cp /tmp/streaks.json /tmp/dwt/streaks.json
+          cd /tmp/dwt
+          git add streaks.json
+          if git diff --cached --quiet; then
+            echo "branch copy unchanged"
+          else
+            git commit -q -m "Streaks $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push -q origin deliv
+          fi
+
+          # 2) the site copy under deliv/ on main
+          cd "$GITHUB_WORKSPACE"
+          git checkout -B streaks-main
+          mkdir -p deliv
+          cp /tmp/streaks.json deliv/streaks.json
+          git add deliv/streaks.json
+          if git diff --cached --quiet; then
+            echo "site copy unchanged"
+          else
+            git commit -q -m "Streaks $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git pull -q --rebase origin main
+            git push -q origin HEAD:main
+          fi

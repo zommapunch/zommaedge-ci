@@ -1,0 +1,56 @@
+name: FII / DII daily
+
+# Participant-wise open interest and the cash-segment provisional figures, from
+# NSE's own files. Runs at 08:00 IST on weekdays so the page carries the
+# previous session before the market opens. If NSE has not published yet (or it
+# is a holiday) the job leaves the last good file in place - the page always
+# shows the session date it is displaying.
+
+on:
+  schedule:
+    - cron: '30 2 * * 1-5'   # 08:00 IST
+    - cron: '15 5 * * 1-5'   # 10:45 IST, second try if NSE published late
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fii-daily
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch participant OI and cash figures
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git config user.name "fii-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin deliv || true
+          git worktree remove --force /tmp/fwt 2>/dev/null || true
+          rm -rf /tmp/fwt
+          git worktree add -q -B deliv /tmp/fwt origin/deliv
+          python3 scripts/fii_fetch.py --out /tmp/fwt --sessions 8
+          cd /tmp/fwt
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -q -m "FII/DII $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push -q origin deliv
+          fi

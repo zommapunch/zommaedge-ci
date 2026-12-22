@@ -1,0 +1,56 @@
+name: Terminal daily bars
+
+# Publishes the charting terminal's daily candles (2 years), the MCX gold and
+# silver daily candles from MCX's own bhavcopy, and the symbol list to the
+# `term` branch, once before the open and once after the close.
+
+on:
+  schedule:
+    - cron: '30 1 * * 1-5'    # 07:00 IST
+    - cron: '30 11 * * 1-5'   # 17:00 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: term-daily
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the MCX fetcher dependency
+        run: pip install --quiet curl_cffi
+      - name: Refresh the daily bars, the MCX candles and the symbol list
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git config user.name "term-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin term || true
+          git worktree remove --force /tmp/termwt 2>/dev/null || true
+          rm -rf /tmp/termwt
+          git worktree add -q -B term /tmp/termwt origin/term
+          python3 scripts/term_fetch.py --dir . --out /tmp/termwt --interval d --workers 6
+          python3 scripts/mcx_daily.py --out /tmp/termwt --from "$(date -u -d '45 days ago' +%Y-%m-%d)" \
+            --merge /tmp/termwt/mcx.json --workers 4
+          cd /tmp/termwt
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -q -m "Terminal daily bars $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push -q -f origin term
+          fi

@@ -1,0 +1,62 @@
+name: Terminal 1-minute bars
+
+# Publishes the charting terminal's 1-minute candles for the fast list to the
+# `term1m` branch. Yahoo serves 1m bars only for the last 7 days and the payload
+# is large, so this covers a short list of symbols (the indices, SPX and a few
+# liquid stocks) and refreshes every two minutes from one long-running job,
+# because this repo's cron misses slots.
+
+on:
+  schedule:
+    - cron: '35 3 * * 1-5'   # 09:05 IST
+    - cron: '30 5 * * 1-5'   # 11:00 IST
+    - cron: '20 7 * * 1-5'   # 12:50 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: term-fast
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Refresh the 1-minute bars every two minutes
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git config user.name "term-bot"
+          git config user.email "actions@users.noreply.github.com"
+          deadline=$((SECONDS + 190 * 60))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            git fetch -q origin term1m || true
+            git worktree remove --force /tmp/term1mwt 2>/dev/null || true
+            rm -rf /tmp/term1mwt
+            git worktree add -q -B term1m /tmp/term1mwt origin/term1m
+            python3 scripts/term_fetch.py --dir . --out /tmp/term1mwt --interval m --workers 4 \
+              || echo "fetch failed; keeping the previous bars"
+            cd /tmp/term1mwt
+            git add -A
+            if git diff --cached --quiet; then
+              echo "no change"
+            else
+              git commit -q -m "Terminal 1m bars $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              git push -q -f origin term1m || echo "push failed; next cycle retries"
+            fi
+            cd "$GITHUB_WORKSPACE"
+            git worktree remove --force /tmp/term1mwt 2>/dev/null || true
+            sleep 120
+          done

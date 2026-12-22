@@ -1,0 +1,49 @@
+name: OI chain
+
+# Publishes the NIFTY 50 option chain (nearest expiry) to oi/chain.json on the
+# `oi` branch, refreshed about once a minute while NSE is open. The oi page only
+# reads that file; nothing else in the repo is touched.
+#
+# Three starts per session, each looping internally, so a late cron start only
+# delays one stretch instead of leaving the page blind.
+
+on:
+  schedule:
+    - cron: '45 3 * * 1-5'   # 09:15 IST
+    - cron: '35 5 * * 1-5'   # 11:05 IST
+    - cron: '25 7 * * 1-5'   # 12:55 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: oi-chain
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 190
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - name: Prepare the screener
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          python3 - <<'BLOB'
+          import base64, pathlib, zlib
+          blob = "eNqtV9tu20YQfedXTAkUJVtalu24RdUqQJDIaG6W4aQNCoEQVuTaIswbdpexhcD/3jO7JEXZcpKH+sHcy5mzM7NzWfm+/7o0SqRiQ/PXpBMlZSnViC6bUpOW6rNUBzpLJVVlvvmDzFqSzoyka2k0VY2pG6MjKiVw2Mz0yPM+lKLW6wr7gvSmWFX5T5qStchKYtiGTqnIysZICCZVUQslNWWGbjOzdge0BHSlqsI76uEkrquIlBSpdjgjylSolDUvhFHZHdVQQ2N0IyO6kbLWtGqy3OKFoSSXQnmCTn+kq7yqVEQgAOFVo8FuKqxm9VBrnV2XIiezqSVlpfWDoGenB04haFym1e3I833fy4q6Uob1WHusN6XCSJMVEHQ73RwOOn9xsZz9M7v8l6Z0Mh57n16fv5p/wuR3TM7ezeeXy4uXHzE/HY29d/OXb+d/8+z4N2y/nc0ueOcZxu/n5x//+oDZl2JCGf1CR3RVKcoiKoi9XTaFVDg28Ah/C/+NKP2I/DO54s97ofjzolZutuHPm6Z0n9zuNdf8+SBr/swTw5/z6jN/XsnEj8N7z1viHuAMaIGJl8orWhod2AvHIJzYw43auAH/pREZ4DvISNd5ZgKf/HALAaaoyog2GyDTDnIwgKzXgBQRaQ1EYDrIxA/hiYU/hnaLyUnc45U0jSr7ewiy0gSbTRiRc+MCx8UR8Wqahm6wXreDomgHWofhiMVhdFEHTht5l8ja0Mx+sqqcPDzzvCpl5xuO7iCtktYxyCHnOp7w7Sm+OuyPkGKBr6pbDYOwvoi3tBBaqIXvIt2PY3aAcgKJXFaZkxgjWfrF3NTdak+z76+VqPfR1EMaZ3prIBRq7WtqdnDgUiiiraFIkjMpUxQS2VYD7CFAS4NqY1m4YMBeul3L0iW4JSHUgltbTGw2jjjbbEjxvXOo9c7qAspp6LexouuKXdyjeN5uZVfMkml7QSxjse18/y1aRuZzYT/S0sBs0eSmt/mLbyuYP8GdIVFyoQ3GLH3fH6vNokXFtghBjYPh4uLgKF6MY/qTttXiawr1giNR17JMg4DrMqqcgF4wCuG7jbwwfCgFexbahp/m8BvuOB9BOavOlLgAxZ4lWAnNed+rsU9+q/QO0fMpuao32YnGllF3brLzb95Hx8xoS95yow58y3t2USQJIjWz18pXtoh7c27Q3BCSuzbZyzmOR2iEhQ7CQV7mKSisGtjmaLsJh/aXiC5gdm1OqtKgn8h+0boRvQYVJ71DGrpvfcdaBJzMKL9IyiPcKeckZscRnYThLm0KSSgD7ReOJoaHcHg3ewAG/RZc3w3BmO2AYciAh2NizLljD+TJ5FGBeWRiS+NEdth+pm0DPKSj8Xj0vXx1YtOcKQ8fUFqaHTDXGRRNXK/zdGr9DIrI+iJ8qKnt/dMpsb9twlqP7bcW4dRlIY7ZpZL5kCwZkj3/P8n2a8Yx/p1s9bdVe8TmDcIcelt5HjPw6eyts+RmyfApXk93gU3GG7mZ5qJYpegIE1LIppCJGSVzlIRd4TZ1WZqHT4pb3K48VvvzWd2eb6vvSlpKvPU4Yjo0Cjv+N0WTC275fjikwoHss56M5/bcoF+CPH9UtmqcvNffQcfyhApPadASaPk1uX1Hu3vjNsWlF2XOdqy484/dYN/wgMvrD1NH2fctu3HEzap9rH69Uzl6m36gwVtQt6GTc5/nTsRk39WMXJ2Ph0+RL/3ZvmvI6L1tZx7s2KcEdqwGg3X3oppYz+GMHZGUN/yLmW87k3Q2d7lir9d/OfMHIlW2xJOkvGY5fjxaGcTiPsgStQcwVTXIJgs8iW2N32KVxcFJPQ6/QwJ2GjrB8WPkOrteb6FIjn1Q9xtm2f7EArxtnYeH9Ovgqbh9W01oz3tr6Cd+XnWn7jxAunPvvf8Axq0a/A=="
+          pathlib.Path("/tmp/oi_screener.py").write_bytes(
+              zlib.decompress(base64.b64decode("".join(blob.split()))))
+          BLOB
+      - name: Refresh and publish the chain
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+          SCREENER_PATH: /tmp/oi_screener.py
+        run: GITHUB_REPOSITORY=zommapunch/zommaedge python3 scripts/oi_fetch.py --loop

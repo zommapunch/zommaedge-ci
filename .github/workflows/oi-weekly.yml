@@ -1,0 +1,47 @@
+name: Weekly workbook
+
+# Compiles the week's session records (hist-YYYYMMDD.json on the oi branch) into
+# one workbook under weeks/. Runs after the close on every trading day and
+# rewrites the same week file, so the week's workbook is complete once the last
+# trading day closes - and stays complete if the last day of the week is shut.
+
+on:
+  schedule:
+    - cron: '5 10 * * 1-5'   # 15:35 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: oi-weekly
+  cancel-in-progress: false
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: oi
+          path: oi
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install openpyxl
+        run: pip install --quiet openpyxl
+      - name: Compile the week and publish it
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: GITHUB_REPOSITORY=zommapunch/zommaedge python3 scripts/weekly_xlsx.py --dir oi --publish

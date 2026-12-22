@@ -1,0 +1,64 @@
+name: Delivery history backfill
+
+# Walks NSE's sec_bhavdata_full archive backwards, one chunk per run, and
+# merges the rows into the per-symbol delivery series on the `deliv` branch.
+# Index constituents and F&O names first, full series; then the wider EQ
+# universe, last 60 sessions each. Self-stopping: once the floor is reached
+# a run finds nothing to ingest and exits without touching the branch.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      sessions:
+        description: 'sessions to ingest in this run'
+        default: '120'
+      phase:
+        description: 'auto, core or all'
+        default: 'auto'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deliv-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extend the delivery series backwards
+        env:
+          SESSIONS: ${{ github.event.inputs.sessions || '120' }}
+          PHASE: ${{ github.event.inputs.phase || 'auto' }}
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git config user.name "deliv-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin deliv || true
+          git worktree remove --force /tmp/dwt 2>/dev/null || true
+          rm -rf /tmp/dwt
+          git worktree add -q -B deliv /tmp/dwt origin/deliv
+          python3 scripts/deliv_backfill.py --out /tmp/dwt --sessions "$SESSIONS" --phase "$PHASE"
+          cd /tmp/dwt
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing new"
+          else
+            git commit -q -m "Delivery history backfill $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            git push -q origin deliv
+          fi
