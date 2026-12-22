@@ -53,6 +53,8 @@ jobs:
       - name: Keep the state that stops a second message for the same session
         run: |
           export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git config user.name "scan-bot"
+          git config user.email "actions@users.noreply.github.com"
           git add scan/alert_state.json
           if git diff --cached --quiet; then
             echo "no state change"
