@@ -1,0 +1,63 @@
+name: Scan alerts
+
+# Runs the scans saved in scan/alerts.json against the snapshot the nightly build just
+# published, and messages Telegram when the list of matching symbols changes. One message
+# per scan per session; the second start is a catch-up for a late bhavcopy or a missed slot,
+# and sends nothing if the first one already reported that session.
+#
+# Dispatch by hand: mode=test (one line, proves the channel), dry (print, send nothing).
+
+on:
+  schedule:
+    - cron: '45 13 * * 1-5'   # 19:15 IST, after the 18:15 snapshot build
+    - cron: '50 15 * * 1-5'   # 21:20 IST, catch-up
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "once (run now), test (one line marked test), dry (print only)"
+        default: "once"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan-alerts
+  cancel-in-progress: false
+
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the saved scans
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          case "${{ inputs.mode }}" in
+            test) python3 scripts/scan_alerts.py --test ;;
+            dry)  python3 scripts/scan_alerts.py --dry ;;
+            *)    python3 scripts/scan_alerts.py ;;
+          esac
+      - name: Keep the state that stops a second message for the same session
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git add scan/alert_state.json
+          if git diff --cached --quiet; then
+            echo "no state change"
+          else
+            git commit -q -m "Scan alert state $(date -u +%FT%TZ)"
+            git pull -q --rebase origin main
+            git push -q origin HEAD:main
+          fi
