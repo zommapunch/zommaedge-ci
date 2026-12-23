@@ -7,7 +7,7 @@ name: Weekly workbook
 
 on:
   schedule:
-    - cron: '5 10 * * 1-5'   # 15:35 IST
+    - cron: '40 10 * * 1-5'   # 15:35 IST
   workflow_dispatch:
 
 permissions:
