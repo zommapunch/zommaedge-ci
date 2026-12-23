@@ -40,7 +40,14 @@ jobs:
           export GITHUB_REPOSITORY=zommapunch/zommaedge
           git config user.name "term-bot"
           git config user.email "actions@users.noreply.github.com"
-          deadline=$((SECONDS + 190 * 60))
+          # The deadline is the session close, not a fixed number of minutes: a
+          # 09:05 start plus 190 minutes died at 12:15 and left a hole until the
+          # 12:50 cron. F&O trades to 15:45 (equity derivatives; index contracts
+          # stop at 15:30 on their expiry day) and the 1m feed's last bar lands at
+          # the close, so this runs to 15:47 IST.
+          close_epoch=$(TZ=Asia/Kolkata date -d 'today 15:47' +%s)
+          deadline=$((SECONDS + close_epoch - $(date +%s)))
+          if [ "$close_epoch" -le "$(date +%s)" ]; then echo "after the close - nothing to fetch"; exit 0; fi
           fail=0        # consecutive fetch failures
           stale=0       # consecutive cycles that produced no new bar, inside the session
           last_bar=0
