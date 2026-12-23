@@ -1,0 +1,61 @@
+name: Chart alerts
+
+# A level he set on a chart, checked against the freshest series we publish, delivered to his Telegram.
+# scripts/chart_alerts.py holds the logic: it reads the levels from the `alerts` branch, the price from
+# `term1m` (one-minute bars) or `term` (daily) for a symbol with no one-minute series, and fires once per
+# level. Every message names the series the price came from.
+#
+# Runs in this public runner repo because the minutes here are free and this is a seven-hour session job.
+# The script's own loop is `while True` gated on 09:15-15:45 IST, so the window is enforced here with
+# `timeout` and a timeout exit is treated as the normal end of the window, not a failure.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "loop (the session window), once (a single pass), test (one Telegram test line), dry"
+        type: choice
+        options: [loop, once, test, dry]
+        default: loop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chart-alerts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 430
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the checker
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          set -euo pipefail
+          case "${{ inputs.mode }}" in
+            once) python3 scripts/chart_alerts.py --once ;;
+            test) python3 scripts/chart_alerts.py --test ;;
+            dry)  python3 scripts/chart_alerts.py --dry ;;
+            *)
+              # 08:50 -> 15:45 IST is 415 minutes; the script never returns on its own.
+              rc=0
+              timeout --signal=TERM 24900 python3 scripts/chart_alerts.py || rc=$?
+              if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 143 ]; then exit "$rc"; fi
+              echo "window closed; the loop ended as expected"
+              ;;
+          esac
