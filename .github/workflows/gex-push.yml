@@ -37,7 +37,7 @@ jobs:
       # The send path is unchanged; this one line makes it print instead of send.
       # Delete this line to turn the pushes back on.
       GEX_PUSH_DRY_RUN: "1"
-    timeout-minutes: 360
+    timeout-minutes: 400
     steps:
       - uses: actions/checkout@v4
         with:
