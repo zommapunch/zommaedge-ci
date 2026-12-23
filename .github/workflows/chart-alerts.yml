@@ -47,6 +47,10 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         run: |
           set -euo pipefail
+          # GitHub's own GITHUB_REPOSITORY is zommapunch/zommaedge-ci here, and the runner's value wins
+          # over the job env: the script pushed its fired-mark to the wrong repo and lost it. Export it in
+          # the shell so the child process sees the private repo, like the other ci workflows do.
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
           case "${{ inputs.mode }}" in
             once) python3 scripts/chart_alerts.py --once ;;
             test) python3 scripts/chart_alerts.py --test ;;
