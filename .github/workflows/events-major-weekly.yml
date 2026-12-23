@@ -1,0 +1,52 @@
+name: Major events calendar weekly
+
+# The dashboard's "what is coming" card reads deliv/events-major.json, built from
+# the three official calendars (RBI MPC, Fed FOMC, SEBI board). Those calendars
+# are published months ahead, so a weekly refresh is enough to keep the card
+# honest; a silently stale card is the failure mode, not a missing day.
+#
+# No cron on purpose: GitHub cron in these repos fires hours late or not at all,
+# so the Cloudflare dispatcher owns the timing (Mondays, 08:00 IST). The script
+# keeps whatever it could not parse, and the file is never written empty.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: events-major
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Refresh deliv/events-major.json
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "events-bot"
+          git config user.email "actions@users.noreply.github.com"
+          python3 scripts/events_major_fetch.py --file deliv/events-major.json
+          git add deliv/events-major.json
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git commit -q -m "Major events calendar $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -q origin HEAD:main
