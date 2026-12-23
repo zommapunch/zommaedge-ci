@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_REPOSITORY: zommapunch/zommaedge
-    timeout-minutes: 410
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,8 +46,14 @@ jobs:
           # stop at 15:30 on their expiry day) and the 1m feed's last bar lands at
           # the close, so this runs to 15:47 IST.
           close_epoch=$(TZ=Asia/Kolkata date -d 'today 15:47' +%s)
-          deadline=$((SECONDS + close_epoch - $(date +%s)))
-          if [ "$close_epoch" -le "$(date +%s)" ]; then echo "after the close - nothing to fetch"; exit 0; fi
+          remain=$((close_epoch - $(date +%s)))
+          # A GitHub job cannot exceed 6 hours, and a 09:05 start would need
+          # 6h42m to reach the close, so cap this run at 5h30m: it exits cleanly
+          # and the queued 11:00 or 12:50 run takes over to the close.
+          cap=$((330 * 60))
+          if [ "$remain" -gt "$cap" ]; then remain=$cap; fi
+          deadline=$((SECONDS + remain))
+          if [ "$remain" -le 0 ]; then echo "after the close - nothing to fetch"; exit 0; fi
           fail=0        # consecutive fetch failures
           stale=0       # consecutive cycles that produced no new bar, inside the session
           last_bar=0
