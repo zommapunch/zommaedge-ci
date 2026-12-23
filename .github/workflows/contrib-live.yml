@@ -25,7 +25,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 400
     steps:
       - uses: actions/checkout@v4
         with:
