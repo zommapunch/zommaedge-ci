@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_REPOSITORY: zommapunch/zommaedge
-    timeout-minutes: 200
+    timeout-minutes: 410
     steps:
       - uses: actions/checkout@v4
         with:
