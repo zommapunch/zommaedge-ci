@@ -51,6 +51,10 @@ jobs:
           # over the job env: the script pushed its fired-mark to the wrong repo and lost it. Export it in
           # the shell so the child process sees the private repo, like the other ci workflows do.
           export GITHUB_REPOSITORY=zommapunch/zommaedge
+          # The script commits the fired-mark from a throwaway worktree; a fresh runner has no git
+          # identity, so that commit fails silently and the mark is lost. Set it globally.
+          git config --global user.name "chart-alerts-bot"
+          git config --global user.email "actions@users.noreply.github.com"
           case "${{ inputs.mode }}" in
             once) python3 scripts/chart_alerts.py --once ;;
             test) python3 scripts/chart_alerts.py --test ;;
