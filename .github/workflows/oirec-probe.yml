@@ -1,0 +1,54 @@
+name: oirec probe
+
+# Temporary: times one chain build per symbol so the recorder's widening can be
+# sized against NSE's real behaviour instead of a guess. Prints only; writes
+# nothing. Deleted once the numbers are in.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: time a chain per symbol
+        env:
+          SYMS: NIFTY,BANKNIFTY,RELIANCE,TCS,HDFCBANK,INFY,SBIN,ITC,LT,MARUTI,ADANIENT,DLF
+        run: |
+          python3 - <<'PY'
+          import importlib.util, time, os
+          spec = importlib.util.spec_from_file_location("oi_fetch", "scripts/oi_fetch.py")
+          oi = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(oi)
+          t0 = time.time()
+          try:
+              oi.warm_up()
+              print("warm_up %.2fs" % (time.time() - t0))
+          except Exception as e:
+              print("warm_up FAILED %s" % e)
+          syms = [s.strip() for s in os.environ["SYMS"].split(",") if s.strip()]
+          ok = 0
+          tot = 0.0
+          for s in syms:
+              t = time.time()
+              try:
+                  ch = oi.build_chain(s)
+                  dt = time.time() - t
+                  rows = len(ch.get("rows") or [])
+                  print("SYM %-12s %6.2fs rows=%3d chain_ts=%s" % (s, dt, rows, ch.get("chain_ts")))
+                  if rows:
+                      ok += 1
+                      tot += dt
+              except Exception as e:
+                  print("SYM %-12s %6.2fs ERROR %s" % (s, time.time() - t, str(e)[:120]))
+          print("SUMMARY ok=%d/%d  mean_per_symbol=%.2fs  wall=%.1fs" % (ok, len(syms), (tot / ok if ok else 0), time.time() - t0))
+          PY
