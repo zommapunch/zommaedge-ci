@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: oi-chain
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   refresh:
