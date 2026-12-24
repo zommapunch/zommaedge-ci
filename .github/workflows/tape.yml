@@ -10,10 +10,14 @@ name: Tick tape recorder
 #   lane i  NSE's own allIndices feed every 15 s for the four indices: the
 #           undelayed side of the record, and the ruler the Yahoo delay gets
 #           measured against.
-#   lane v  per-strike option volume for the four indices every 2 minutes, read
-#           from the chain the OI workflow already publishes on the `oi` branch.
-#           No NSE request of its own: the index has no volume anywhere else
-#           free, and this must not add load to the exchange to get it.
+#   lane v  per-strike option volume for the four indices, read from the chain
+#           the OI workflow already publishes on the `oi` branch at the cadence
+#           its publisher refreshes it at: 60 s for NIFTY and BANKNIFTY, 300 s
+#           for FINNIFTY and MIDCPNIFTY. A chain older than one refresh plus the
+#           publisher's jitter (150 s / 420 s) is dropped rather than repeated,
+#           and the drop is counted in the slice header as v_stale. No NSE
+#           request of its own: the index has no volume anywhere else free, and
+#           this must not add load to the exchange to get it.
 #
 # Writes to the `tape` branch of zommapunch/zommaedge, one file per slice, and
 # commits what it captured after every slice. A slice is fifteen minutes, so a
