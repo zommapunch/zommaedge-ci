@@ -283,15 +283,59 @@ def liveness(now, holidays):
     return stalled, blind
 
 
+def telegram_probe():
+    """Send one labelled test line and print what Telegram actually answered.
+
+    A dropped alarm looks exactly like no alarm, so this prints the response BODY and
+    judges it on Telegram's own ok flag: Telegram can answer 200 with ok:false inside,
+    and a status code alone would call that a success. Run it before the day's first
+    real check, so a broken alarm is found on a quiet morning rather than on the
+    morning something is actually missing.
+    """
+    token = os.environ.get("TELEGRAM_TOKEN", "")
+    if not token:
+        print("probe: no TELEGRAM_TOKEN in the environment - nothing was sent, so the alarm is dead")
+        return 1
+    body = urllib.parse.urlencode({
+        "chat_id": TELEGRAM_CHAT,
+        "text": ("test, not an alert: the job-health alarm can reach this chat "
+                 "(probe run by hand; nothing is wrong)"),
+        "disable_web_page_preview": "true"}).encode()
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(url, data=body), timeout=30)
+        raw = r.read().decode("utf-8", "replace")
+        print(f"probe: HTTP {r.status} body: {raw}")
+        try:
+            ok = bool(json.loads(raw).get("ok"))
+        except Exception:
+            ok = False
+        print("probe: DELIVERED" if ok else "probe: FAILED - Telegram answered but ok is not true")
+        return 0 if ok else 1
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", "replace")
+        print(f"probe: HTTP {e.code} body: {raw}")
+        print("probe: FAILED - Telegram rejected the message; the alarm cannot send")
+        return 1
+    except Exception as e:
+        print(f"probe: FAILED - {type(e).__name__}: {e}")
+        return 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--now", default=None, help="IST time to judge against (YYYY-MM-DDTHH:MM)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--no-telegram", action="store_true")
     ap.add_argument("--lookback-days", type=int, default=0)
+    ap.add_argument("--probe-telegram", action="store_true",
+                    help="send one labelled test line to Telegram, print the response body, send nothing else")
     ap.add_argument("--liveness-only", action="store_true",
                     help="skip the run-level half and only ask whether the branches are moving")
     a = ap.parse_args()
+
+    if a.probe_telegram:            # before any checking: is the alarm reachable at all?
+        return telegram_probe()
 
     if a.now:
         now = dt.datetime.fromisoformat(a.now).replace(tzinfo=IST)
