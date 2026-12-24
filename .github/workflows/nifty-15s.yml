@@ -19,6 +19,7 @@ name: NIFTY 15-second recorder
 on:
   schedule:
     - cron: '45 3 * * 1-5'   # 09:15 IST
+    - cron: '15 4 * * 1-5'   # 09:45 IST, second chance if the 09:15 start is missed
     - cron: '35 5 * * 1-5'   # 11:05 IST
     - cron: '25 7 * * 1-5'   # 12:55 IST
   workflow_dispatch:
