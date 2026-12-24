@@ -1,0 +1,41 @@
+name: Live index contributors
+
+# Which stocks are moving the index right now, in index points, from NSE's own
+# per-constituent file. scripts/contrib_live.py in the private repo does the work
+# and owns the timing: --loop publishes every two minutes, stops at the session's
+# end (15:40 IST), and stops itself five minutes before GitHub's 360-minute job
+# cap, so a later start finds a clean gap instead of a killed run.
+#
+# Dispatch-only by design: this repo's cron misses slots, so the scheduler starts
+# it. Runs here, in the public repo, so the minutes are free. Nothing in the
+# private repo is touched except the contrib branch this job owns.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contrib-live
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Publish every two minutes until the session ends
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+          GITHUB_REPOSITORY: zommapunch/zommaedge
+        run: python3 scripts/contrib_live.py --loop --work /tmp/cwt --out /tmp/cwt/contrib.json
