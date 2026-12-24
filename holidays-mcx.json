@@ -1,0 +1,189 @@
+{
+ "source": "https://www.mcxindia.com/market-operations/trading-surveillance/trading-holidays",
+ "source_secondary": "2027: MCX circular MCX/TRD/719/2026 dated 22 Dec 2026. 2026 muhurat session: MCX circular MCX/TRD/590/2026 dated 19 Oct 2026.",
+ "sessions": {
+  "morning": [
+   "09:00",
+   "17:00"
+  ],
+  "evening": [
+   "17:00",
+   "23:55"
+  ]
+ },
+ "read_on": "2026-12-25",
+ "valid_through": "2027-12-31",
+ "note": "MCX closes ONE session on most of its holidays, so this file carries a state per session, not a closed-list: morning_open / evening_open. Morning is 09:00-17:00, evening 17:00-23:55. A special session overrides both the holiday entry and the weekend - muhurat trading is a Sunday session. 2026 dates are kept for lookback; 2027 is from the circular. Muhurat on Fri 29 Oct 2027 has no notified timing yet, so it is not in special_sessions: when MCX notifies it, add it.",
+ "closed": [
+  {
+   "date": "2026-01-01",
+   "name": "New Year Day",
+   "morning_open": true,
+   "evening_open": false
+  },
+  {
+   "date": "2026-01-26",
+   "name": "Republic Day",
+   "morning_open": false,
+   "evening_open": false
+  },
+  {
+   "date": "2026-03-03",
+   "name": "Holi",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-03-26",
+   "name": "Shri Ram Navmi",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-03-31",
+   "name": "Shri Mahavir Jayanti",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-04-03",
+   "name": "Good Friday",
+   "morning_open": false,
+   "evening_open": false
+  },
+  {
+   "date": "2026-04-14",
+   "name": "Dr. Baba Saheb Ambedkar Jayanti",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-05-01",
+   "name": "Maharashtra Day",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-05-28",
+   "name": "Bakri Id",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-06-26",
+   "name": "Moharram",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-09-14",
+   "name": "Ganesh Chaturthi",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-10-02",
+   "name": "Mahatma Gandhi Jayanti",
+   "morning_open": false,
+   "evening_open": false
+  },
+  {
+   "date": "2026-10-20",
+   "name": "Dassera",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-11-10",
+   "name": "Diwali-Balipratipada",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-11-24",
+   "name": "Guru Nanak Jayanti",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2026-12-25",
+   "name": "Christmas",
+   "morning_open": false,
+   "evening_open": false
+  },
+  {
+   "date": "2027-01-01",
+   "name": "New Year Day",
+   "morning_open": true,
+   "evening_open": false
+  },
+  {
+   "date": "2027-01-26",
+   "name": "Republic Day",
+   "morning_open": false,
+   "evening_open": false
+  },
+  {
+   "date": "2027-03-10",
+   "name": "Id-Ul-Fitr (Ramadan Eid)",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2027-03-22",
+   "name": "Holi (2nd day)",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2027-03-26",
+   "name": "Good Friday",
+   "morning_open": false,
+   "evening_open": false
+  },
+  {
+   "date": "2027-04-14",
+   "name": "Dr. Baba Saheb Ambedkar Jayanti",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2027-04-15",
+   "name": "Shri Ram Navami",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2027-04-19",
+   "name": "Shri Mahavir Jayanti",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2027-05-17",
+   "name": "Bakri Id",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2027-06-16",
+   "name": "Muharram",
+   "morning_open": false,
+   "evening_open": true
+  },
+  {
+   "date": "2027-10-29",
+   "name": "Diwali Laxmi Pujan",
+   "morning_open": false,
+   "evening_open": false
+  }
+ ],
+ "special_sessions": [
+  {
+   "date": "2026-11-08",
+   "from": "14:20",
+   "to": "15:30",
+   "name": "Muhurat (Diwali Laxmi Pujan)"
+  }
+ ]
+}
