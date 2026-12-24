@@ -197,6 +197,35 @@ def runs_since(repo_key, wf, since):
     return out
 
 
+CALENDARS = [("holidays.json", "HOLIDAYS_PATH"), ("holidays-mcx.json", "HOLIDAYS_MCX_PATH")]
+
+
+def calendar_paths():
+    """Both calendars the Worker reads, and where this script found each one.
+
+    One calendar expiring is the same failure as both: the Worker would treat every day
+    as a trading day on that exchange and nothing would say so.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = []
+    for label, env in CALENDARS:
+        found = None
+        for p in (os.environ.get(env), os.path.join(here, "..", label),
+                  os.path.join(here, label), label):
+            if p and os.path.exists(p):
+                found = p
+                break
+        out.append((label, found))
+    return out
+
+
+def valid_through_of(path):
+    try:
+        return json.load(open(path)).get("valid_through")
+    except Exception:
+        return None
+
+
 def holiday_dates():
     """The NSE holiday calendar, from this repo's holidays.json.
 
@@ -357,20 +386,26 @@ def main():
     # date has passed: the day it passes is the day that matters, and a quiet fortnight is
     # exactly when a warning gets missed.
     cal_warn = []
-    if cal_valid:
+    for label, path in calendar_paths():
+        if not path:
+            cal_warn.append(f"{label} not found - that calendar is not being watched")
+            continue
+        valid = valid_through_of(path)
+        if not valid:
+            cal_warn.append(f"{label} has no valid_through - its expiry cannot be watched")
+            continue
         try:
-            vt = dt.date.fromisoformat(str(cal_valid))
-            left = (vt - now.date()).days
-            if left < 0:
-                cal_warn.append(f"holidays.json valid_through {vt.isoformat()} PASSED {-left} day(s) ago - "
-                                f"every holiday now reads as a trading day; refresh the calendar")
-            elif left <= 14:
-                cal_warn.append(f"holidays.json valid_through {vt.isoformat()} is {left} day(s) away - "
-                                f"refresh the calendar before then")
+            vt = dt.date.fromisoformat(str(valid))
         except Exception:
-            cal_warn.append(f"holidays.json valid_through is unreadable ({cal_valid!r})")
-    elif holidays:
-        cal_warn.append("holidays.json has no valid_through - its expiry cannot be watched")
+            cal_warn.append(f"{label} valid_through is unreadable ({valid!r})")
+            continue
+        left = (vt - now.date()).days
+        if left < 0:
+            cal_warn.append(f"{label} valid_through {vt.isoformat()} PASSED {-left} day(s) ago - "
+                            f"every holiday now reads as a trading day; refresh the calendar")
+        elif left <= 14:
+            cal_warn.append(f"{label} valid_through {vt.isoformat()} is {left} day(s) away - "
+                            f"refresh the calendar before then")
 
     # One API call per (repo, workflow), then judge every slot against it.
     cache, missing, untested = {}, [], []
