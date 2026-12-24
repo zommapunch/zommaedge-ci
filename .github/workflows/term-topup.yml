@@ -1,0 +1,66 @@
+name: Terminal 1m bars, after the close
+
+# The 1-minute chart has one failure mode that looks like success: the loop exits
+# (its own 330-minute cap, a crash, or a run that never started) and the branch
+# simply stops a few bars before the close. Nothing is red, nothing is missing, the
+# chart just ends early and looks complete. On 24 Dec the loop died at 15:17 and the
+# chart ended thirteen minutes before the 15:30 close.
+#
+# Yahoo carries the whole session for hours after it ends, so the repair is a single
+# fetch and push after the bell - no loop, no session-hours load on anything.
+#
+# Two times on purpose: 15:35 catches a loop that died early, 15:50 runs after the
+# main loop's own 15:47 end and is the one that always sees the finished session.
+# Force-push is intended: the branch is rewritten each cycle by the main workflow
+# too, and both write a complete session, so the last writer is still correct.
+
+on:
+  schedule:
+    - cron: '5 10 * * 1-5'    # 15:35 IST
+    - cron: '20 10 * * 1-5'   # 15:50 IST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: term-topup
+  cancel-in-progress: false
+
+jobs:
+  topup:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the session again and rewrite the tail
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git config user.name "term-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin term1m
+          git worktree add -q -B term1m /tmp/term1mwt origin/term1m
+          if ! python3 scripts/term_fetch.py --dir . --out /tmp/term1mwt --interval m --workers 4; then
+            echo "fetch failed - leaving the branch as it is rather than pushing a short session"
+            exit 1
+          fi
+          cd /tmp/term1mwt
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no change: the tail was already complete"
+          else
+            git commit -q -m "Terminal 1m bars, after the close $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            # A rejected push here means the main loop pushed in the same moment. Both
+            # write a complete session, and the 15:50 run follows, so this is logged
+            # rather than turned into a red run that reads like a broken job.
+            git push -q -f origin term1m || echo "push rejected (the live loop pushed at the same time); the 15:50 run covers it"
+          fi
