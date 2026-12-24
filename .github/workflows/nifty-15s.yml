@@ -107,7 +107,7 @@ jobs:
               if mode == "loop" and room > 2:
                   bt = time.time()
                   try:
-                      b = subprocess.run([sys.executable, "scripts/book_recorder.py", "--once", "--symbols", "NIFTY"],
+                      b = subprocess.run([sys.executable, "scripts/book_recorder.py", "--once", "--symbols", "NIFTY,BANKNIFTY"],
                                          capture_output=True, text=True, timeout=min(room, 10))
                       out = (b.stdout or "").strip().splitlines()
                       tail = out[-1][:200] if out else ""
