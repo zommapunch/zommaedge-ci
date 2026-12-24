@@ -1,9 +1,10 @@
 {
  "source": "https://www.nseindia.com/resources/exchange-communication-holidays",
- "source_secondary": "NSE circular NSE/CMTR/71775 dated 12 Dec 2025 (trading holidays for the calendar year 2026)",
+ "source_secondary": "NSE circular NSE/CMTR/78111 (Circular Ref. No. 173/2026) dated 22 December 2026, 'Trading holidays for the calendar year 2027', capital market segment; the 2026 dates came from NSE circular NSE/CMTR/71775 dated 12 Dec 2025",
  "segment": "CM",
- "read_on": "2026-12-24",
- "note": "Trading holidays for the Capital Market segment. Read from the NSE holidays page and cross-checked against the annual circular; the page carried one extra date (15 Jan, a Maharashtra municipal election) that the circular did not, so the page is the list used here. Muhurat trading on Sunday 08 Nov 2026 is a special session, not a holiday, and is not listed. The Worker reads this file and skips session rows on these dates; if it cannot be read the Worker dispatches anyway and logs holiday_check_unavailable, because a missing calendar must never stop a market-day job.",
+ "read_on": "2026-12-25",
+ "valid_through": "2027-12-31",
+ "note": "Trading holidays for the Capital Market segment, weekday dates only (the Worker already skips weekends). 2026 dates are kept for lookback; 2027 dates are from circular NSE/CMTR/78111 and cover every weekday closure it lists, so the file is valid through 2027-12-31. Muhurat trading on Fri 29 Oct 2027 is a special session, not a holiday, and is not listed. valid_through is load-bearing: the Worker logs holiday_calendar_expired on every wake after it and job_health raises before it, because a calendar that quietly runs out makes every holiday look like a trading day.",
  "holidays": [
   {
    "date": "2026-01-15",
@@ -84,6 +85,56 @@
    "date": "2026-12-25",
    "day": "Friday",
    "name": "Christmas"
+  },
+  {
+   "date": "2027-01-26",
+   "day": "Tuesday",
+   "name": "Republic Day"
+  },
+  {
+   "date": "2027-03-10",
+   "day": "Wednesday",
+   "name": "Id-Ul-Fitr (Ramadan Eid)"
+  },
+  {
+   "date": "2027-03-22",
+   "day": "Monday",
+   "name": "Holi"
+  },
+  {
+   "date": "2027-03-26",
+   "day": "Friday",
+   "name": "Good Friday"
+  },
+  {
+   "date": "2027-04-14",
+   "day": "Wednesday",
+   "name": "Dr. Baba Saheb Ambedkar Jayanti"
+  },
+  {
+   "date": "2027-04-15",
+   "day": "Thursday",
+   "name": "Shri Ram Navami"
+  },
+  {
+   "date": "2027-04-19",
+   "day": "Monday",
+   "name": "Shri Mahavir Jayanti"
+  },
+  {
+   "date": "2027-05-17",
+   "day": "Monday",
+   "name": "Bakri Id"
+  },
+  {
+   "date": "2027-06-16",
+   "day": "Wednesday",
+   "name": "Muharram"
+  },
+  {
+   "date": "2027-10-29",
+   "day": "Friday",
+   "name": "Diwali Laxmi Pujan"
   }
  ]
 }
