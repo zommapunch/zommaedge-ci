@@ -1,0 +1,44 @@
+name: Job health
+
+# Did every expected start actually happen? The dispatcher Worker is the only
+# starter for the session jobs now, so a dead Worker, a bad token or a dropped row
+# looks exactly like a quiet day: the files stop moving and every page keeps
+# rendering. scripts/job_health.py walks the Worker's own schedule, looks for a run
+# at each expected slot in the run history, and messages Telegram when one is
+# missing.
+#
+# It carries its own cron on purpose: an alarm started only by the thing it watches
+# is not an alarm. The Worker also has 08:35 and 16:00 rows pointing here, so the
+# check is punctual when the Worker is healthy and still happens when it is not.
+
+on:
+  schedule:
+    - cron: '5 3 * * 1-5'    # 08:35 IST, before the open
+    - cron: '30 10 * * 1-5'  # 16:00 IST, after the close
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: job-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check every expected start against the run history
+        env:
+          GH_TOKEN_CI: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN_ZO: ${{ secrets.ZO_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: python3 scripts/job_health.py
