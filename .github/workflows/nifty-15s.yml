@@ -50,6 +50,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: git identity for the recorder commits
+        run: |
+          git config --global user.name "OI recorder"
+          git config --global user.email "oi-recorder@users.noreply.github.com"
       - name: NIFTY, every 15 seconds, 09:15-15:35 IST
         env:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
