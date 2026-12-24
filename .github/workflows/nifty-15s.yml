@@ -100,6 +100,24 @@ jobs:
               if summary and (mode != "loop" or pulls % 20 == 0):
                   with open(summary, "a") as fh:
                       fh.write("\n```\n" + line + "\n" + (r.stdout or "") + (r.stderr or "") + "\n```\n")
+              # book snapshot from the chain the OI workflow publishes: capped so it can
+              # never push the next pull off its 15-second boundary, and a book failure
+              # never stops the chain recorder
+              room = SPACING - (time.time() - t0) - 3
+              if mode == "loop" and room > 2:
+                  bt = time.time()
+                  try:
+                      b = subprocess.run([sys.executable, "scripts/book_recorder.py", "--once", "--symbols", "NIFTY"],
+                                         capture_output=True, text=True, timeout=min(room, 10))
+                      out = (b.stdout or "").strip().splitlines()
+                      tail = out[-1][:200] if out else ""
+                      print("book %.1fs rc=%d %s" % (time.time() - bt, b.returncode, tail), flush=True)
+                      if b.returncode != 0 and b.stderr:
+                          print("book stderr: " + b.stderr.strip()[-300:], flush=True)
+                  except subprocess.TimeoutExpired:
+                      print("book: over %ds, carrying on" % min(room, 10), flush=True)
+                  except Exception as e:
+                      print("book: %s (carrying on)" % e, flush=True)
               prev_end = time.time()
               if mode != "loop":
                   break
