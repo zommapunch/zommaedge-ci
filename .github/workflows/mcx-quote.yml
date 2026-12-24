@@ -2,14 +2,17 @@ name: MCX quote snapshot
 
 # Single-refresh MCX snapshot, dispatched by the zommaedge-dispatcher Worker every
 # 15 minutes during MCX hours (09:00-23:15 IST, weekdays). One invocation, one
-# fetch, one commit, exit. It writes mcx.json into the public site repo, which is
-# where mcx.html reads it from.
+# fetch, one commit, exit.
 #
-# Why this lives in the ci repo: the Worker can dispatch here, and it cannot
-# dispatch in zommapunch.github.io (no token of ours has Actions:write there).
-# The commit into the site repo uses ZO_TOKEN, which has push on that repo.
+# It writes mcx.json to the `mcx` branch of the PRIVATE repo, which the site serves
+# at /d/mcx/mcx.json through its edge proxy, with the same 60s cache and the same
+# fallback to the baked copy as every other data branch. mcx.html reads it there.
 #
-# No schedule: here. The Worker is the only starter, by design.
+# It lives here, in the ci repo, because the Worker can dispatch here and cannot
+# dispatch in the old public quote repo (no token of ours has Actions:write there).
+# The fetcher itself stays where it was, in the public repo, and is cloned read-only.
+#
+# No schedule: the Worker is the only starter, by design.
 
 on:
   workflow_dispatch:
@@ -40,18 +43,12 @@ jobs:
       - name: Install fetcher dependencies
         run: pip install --quiet curl_cffi
 
-      - name: Check out the fetcher
+      - name: Fetch the snapshot
         run: |
-          # tools/mcx_fetch.py lives in the site repo, not here.
-          git clone -q --depth 1 --branch main \
-            "https://x-access-token:${SITE_TOKEN}@github.com/zommapunch/zommapunch.github.io.git" /tmp/site
-        env:
-          SITE_TOKEN: ${{ secrets.ZO_TOKEN }}
-
-      - name: Refresh the snapshot
-        run: |
-          python /tmp/site/tools/mcx_fetch.py --out /tmp/mcx.json
-          python - <<'PY'
+          set -euo pipefail
+          git clone -q --depth 1 https://github.com/zommapunch/zommapunch.github.io.git /tmp/fetcher
+          python3 /tmp/fetcher/tools/mcx_fetch.py --out /tmp/mcx.json
+          python3 - <<'PY'
           import json
           d = json.load(open('/tmp/mcx.json'))
           print('fetched_at', d.get('fetched_at'))
@@ -59,13 +56,15 @@ jobs:
               print(' ', q.get('symbol'), 'as_of', q.get('as_of'), 'ltp', q.get('ltp'), 'vol', q.get('volume'))
           PY
 
-      - name: Commit it into the site repo
+      - name: Commit it to the mcx branch of the site repo
         if: ${{ inputs.mode != 'test' }}
-        working-directory: /tmp/site
         env:
-          SITE_TOKEN: ${{ secrets.ZO_TOKEN }}
+          ZO: ${{ secrets.ZO_TOKEN }}
         run: |
           set -euo pipefail
+          git clone -q --depth 1 --single-branch --branch mcx \
+            "https://x-access-token:${ZO}@github.com/zommapunch/zommaedge.git" /tmp/zo
+          cd /tmp/zo
           git config user.name "mcx-quote-bot"
           git config user.email "actions@users.noreply.github.com"
           cp /tmp/mcx.json mcx.json
@@ -75,14 +74,12 @@ jobs:
           fi
           git add mcx.json
           git commit -q -m "MCX quote snapshot $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          # Another writer may have moved main; rebase once, then give up loudly.
-          for attempt in 1 2 3; do
-            if git push -q origin HEAD:main; then
-              echo "pushed on attempt $attempt"
-              exit 0
-            fi
-            git fetch -q origin main
-            git rebase -q origin/main
-          done
-          echo "push failed after 3 attempts"
-          exit 1
+          if git push -q origin HEAD:mcx; then
+            echo "pushed"
+            exit 0
+          fi
+          echo "push rejected, rebasing onto origin/mcx"
+          git fetch -q --unshallow origin mcx || git fetch -q origin mcx
+          git rebase -q origin/mcx
+          git push -q origin HEAD:mcx
+          echo "pushed after rebase"
