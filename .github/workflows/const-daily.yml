@@ -1,0 +1,68 @@
+name: Index constituents
+
+# The membership lists the terminal's sector chips are built from: NIFTY50,
+# NIFTYBANK, NIFTYIT, NIFTYNEXT50 and SENSEX, each with the index publisher's own
+# as-of date, which is what the page prints next to the list.
+#
+# On its own branch (`const`) on purpose. It used to live on `term`, and `term`
+# belongs to the 15m bars job, which force-pushes that branch every cycle: on 23 Dec
+# const-daily's commit landed at 14:10:51 and a bars push from a worktree taken at
+# 14:10:47 replaced the tree seconds later. A file cannot live on a branch another
+# job rewrites wholesale.
+#
+# The script and the guard stay in the site repo (scripts/const_fetch.py,
+# scripts/publish_guard.py); this copy only changes where the result lands.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: const-daily
+  cancel-in-progress: false
+
+jobs:
+  lists:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the published lists into the const branch's own tree
+        run: |
+          set -euo pipefail
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git config user.name "const-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin const
+          rm -rf /tmp/cwt
+          git worktree add -q -B const /tmp/cwt origin/const
+          # keep the current file so the guard can refuse a list that lost members
+          cp /tmp/cwt/constituents.json /tmp/const.prev.json 2>/dev/null || true
+          python3 scripts/const_fetch.py --out /tmp/cwt
+      - name: Refuse a fetch that lost a list
+        run: |
+          set -euo pipefail
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          python3 scripts/publish_guard.py const --tree /tmp/cwt --before-json /tmp/const.prev.json
+      - name: Publish as one append commit
+        run: |
+          set -euo pipefail
+          cd /tmp/cwt
+          git add constituents.json
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git commit -q -m "Index constituents $(TZ=Asia/Kolkata date +%F)"
+          git push -q origin const
