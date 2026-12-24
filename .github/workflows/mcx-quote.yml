@@ -1,0 +1,88 @@
+name: MCX quote snapshot
+
+# Single-refresh MCX snapshot, dispatched by the zommaedge-dispatcher Worker every
+# 15 minutes during MCX hours (09:00-23:15 IST, weekdays). One invocation, one
+# fetch, one commit, exit. It writes mcx.json into the public site repo, which is
+# where mcx.html reads it from.
+#
+# Why this lives in the ci repo: the Worker can dispatch here, and it cannot
+# dispatch in zommapunch.github.io (no token of ours has Actions:write there).
+# The commit into the site repo uses ZO_TOKEN, which has push on that repo.
+#
+# No schedule: here. The Worker is the only starter, by design.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test = fetch and print, do not commit"
+        required: false
+        default: "live"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcx-quote
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install fetcher dependencies
+        run: pip install --quiet curl_cffi
+
+      - name: Check out the fetcher
+        run: |
+          # tools/mcx_fetch.py lives in the site repo, not here.
+          git clone -q --depth 1 --branch main \
+            "https://x-access-token:${SITE_TOKEN}@github.com/zommapunch/zommapunch.github.io.git" /tmp/site
+        env:
+          SITE_TOKEN: ${{ secrets.ZO_TOKEN }}
+
+      - name: Refresh the snapshot
+        run: |
+          python /tmp/site/tools/mcx_fetch.py --out /tmp/mcx.json
+          python - <<'PY'
+          import json
+          d = json.load(open('/tmp/mcx.json'))
+          print('fetched_at', d.get('fetched_at'))
+          for q in d.get('quotes', []):
+              print(' ', q.get('symbol'), 'as_of', q.get('as_of'), 'ltp', q.get('ltp'), 'vol', q.get('volume'))
+          PY
+
+      - name: Commit it into the site repo
+        if: ${{ inputs.mode != 'test' }}
+        working-directory: /tmp/site
+        env:
+          SITE_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "mcx-quote-bot"
+          git config user.email "actions@users.noreply.github.com"
+          cp /tmp/mcx.json mcx.json
+          if git diff --quiet -- mcx.json; then
+            echo "no change"
+            exit 0
+          fi
+          git add mcx.json
+          git commit -q -m "MCX quote snapshot $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          # Another writer may have moved main; rebase once, then give up loudly.
+          for attempt in 1 2 3; do
+            if git push -q origin HEAD:main; then
+              echo "pushed on attempt $attempt"
+              exit 0
+            fi
+            git fetch -q origin main
+            git rebase -q origin/main
+          done
+          echo "push failed after 3 attempts"
+          exit 1
