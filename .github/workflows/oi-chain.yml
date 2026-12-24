@@ -4,14 +4,16 @@ name: OI chain
 # `oi` branch, refreshed about once a minute while NSE is open. The oi page only
 # reads that file; nothing else in the repo is touched.
 #
-# Three starts per session, each looping internally, so a late cron start only
-# delays one stretch instead of leaving the page blind.
+# Each start loops internally and stops on its own 184-minute cap, so the Worker's
+# 11:05 and 12:55 rows exist to chain one run to the 15:45 close. A row fires only
+# when the live run cannot reach the close (mustReach), never just because one exists.
 
+# No cron on purpose. The dispatcher Worker owns every start now - rows at 09:14,
+# 11:05, 12:55, 16:20 and 19:30 - and the three crons that used to sit here fired
+# late or not at all: on 24 Dec the 11:05 and 12:55 slots arrived at 16:25 and 18:15.
+# A late oi-chain start is worse than no start, because it competes with the row.
+# workflow_dispatch stays so a human can start one by hand.
 on:
-  schedule:
-    - cron: '45 3 * * 1-5'   # 09:15 IST
-    - cron: '35 5 * * 1-5'   # 11:05 IST
-    - cron: '25 7 * * 1-5'   # 12:55 IST
   workflow_dispatch:
 
 permissions:
