@@ -1,0 +1,133 @@
+name: Tick tape recorder
+
+# Records the finest tape the free NSE path gives us, for the footprint chart that
+# cannot be built without it. Nothing free publishes NSE's trade tape, so this
+# samples what does exist: Yahoo's batched quote (last price, cumulative session
+# volume, epoch of the last trade) every 5 seconds for the fast list, and NSE's own
+# allIndices feed every 15 seconds for the indices.
+#
+# Writes to the `tape` branch of zommapunch/zommaedge, one file per slice, and
+# commits what it captured after every slice. A slice is ten minutes, so a dead
+# runner costs ten minutes of record, not the session.
+#
+# Two rules hold it together:
+#
+#   one file per slice, never rewritten - a slice file is created once and never
+#   touched again, so overlapping runs cannot corrupt each other's rows and git
+#   stores each byte once;
+#
+#   pull-rebase-push, never force-push - the starts overlap by design, and a
+#   force-push from one run would delete the other run's slices.
+#
+# Three starts per session, each looping internally, because GitHub's scheduler
+# misses slots on this repo (same pattern as nifty-15s.yml and term-fast.yml).
+
+on:
+  schedule:
+    - cron: '35 3 * * 1-5'   # 09:05 IST
+    - cron: '15 4 * * 1-5'   # 09:45 IST, second chance if the 09:05 start is missed
+    - cron: '35 5 * * 1-5'   # 11:05 IST
+    - cron: '25 7 * * 1-5'   # 12:55 IST
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "loop (the session), once (one slice), dry (fetch and print, write nothing)"
+        default: "loop"
+      minutes:
+        description: "length of one slice in minutes"
+        default: "10"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tape
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 380
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record the tape
+        env:
+          MODE: ${{ inputs.mode }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          set -u
+          git config --global user.name "tape-recorder"
+          git config --global user.email "tape-recorder@users.noreply.github.com"
+          mode=${MODE:-loop}
+          minutes=${MINUTES:-10}
+
+          if [ "$mode" = "dry" ]; then
+            python3 scripts/tape_recorder.py --out /tmp/tapewt --minutes "$minutes" --dry-run --force
+            exit $?
+          fi
+          if [ "$mode" = "once" ]; then
+            deadline=$((SECONDS + 1))
+          else
+            # The deadline is the session close, not a fixed number of minutes: a
+            # 09:05 start plus a fixed cap died at 12:15 once already. F&O trades to
+            # 15:45, so this runs to 15:47. A GitHub job cannot exceed 6 hours and a
+            # 09:05 start would need 6h42m, so cap a run at 5h30m: it exits cleanly
+            # and the queued 11:05 or 12:55 start takes over to the close.
+            close_epoch=$(TZ=Asia/Kolkata date -d 'today 15:47' +%s)
+            remain=$((close_epoch - $(date +%s)))
+            cap=$((330 * 60))
+            if [ "$remain" -gt "$cap" ]; then remain=$cap; fi
+            if [ "$remain" -le 0 ]; then echo "after the close - nothing to record"; exit 0; fi
+            deadline=$((SECONDS + remain))
+          fi
+
+          slices=0
+          rows=0
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            git fetch -q origin tape || true
+            git worktree remove --force /tmp/tapewt 2>/dev/null || true
+            rm -rf /tmp/tapewt
+            git worktree add -q -B tape /tmp/tapewt origin/tape
+            if python3 scripts/tape_recorder.py --out /tmp/tapewt --minutes "$minutes"; then
+              slices=$((slices + 1))
+            else
+              echo "slice ended with nothing captured"
+            fi
+            cd /tmp/tapewt
+            git add -A
+            if git diff --cached --quiet; then
+              echo "no change"
+            else
+              git commit -q -m "tape $(TZ=Asia/Kolkata date +%Y-%m-%dT%H:%M:%S%z)"
+              pushed=0
+              for i in 1 2 3 4; do
+                if git pull --rebase --autostash -q origin tape && git push -q origin HEAD:tape; then
+                  pushed=1
+                  break
+                fi
+                echo "push attempt $i failed; retrying after the other run's commit"
+                sleep 3
+              done
+              if [ "$pushed" = "0" ]; then
+                echo "PUSH FAILED after 4 attempts - this slice is lost when the job exits"
+              fi
+            fi
+            cd "$GITHUB_WORKSPACE"
+            git worktree remove --force /tmp/tapewt 2>/dev/null || true
+            [ "$mode" = "once" ] && break
+            sleep 5
+          done
+          python3 - <<'PY'
+          import json, os
+          p = "/tmp/tapewt/tape/index.json"
+          print("index:", open(p).read() if os.path.exists(p) else "absent")
+          PY
