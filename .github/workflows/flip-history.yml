@@ -1,0 +1,95 @@
+name: Flip history
+
+# Appends one session to analytics/fliplevels.json from NSE's F&O bhavcopy and
+# rebuilds analytics/flipdrift.json (what the gex page's flip blocks read).
+# Commits the two views to main of the private repo only when they changed.
+#
+# Why it lives here: the private repo's publisher token has no workflow scope, so
+# this cannot be a workflow in zommapunch/zommaedge. The Worker can dispatch here.
+#
+# One starter, no schedule: the Worker's 19:30 IST weekday row starts it.
+# It writes only these two files on main. It never touches the oi branch, the
+# settled set, or any other branch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      end:
+        description: "Optional last session (YYYY-MM-DD). Empty = today, which is what the daily run uses."
+        required: false
+        default: ""
+      dry_run:
+        description: "1 = fetch and rebuild, do not commit"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flip-history
+  cancel-in-progress: false
+
+jobs:
+  flip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TZ: Asia/Kolkata
+    steps:
+      - name: Check out the private repo
+        env:
+          ZO: ${{ secrets.ZO_TOKEN }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch main \
+            "https://x-access-token:${ZO}@github.com/zommapunch/zommaedge.git" /tmp/zo
+
+      - name: Append the session and rebuild the two views
+        working-directory: /tmp/zo
+        env:
+          END: ${{ inputs.end }}
+        run: |
+          set -euo pipefail
+          # No --end in the daily run: the script defaults to today and prints
+          # "no archive file" when NSE has not published yet, writing nothing.
+          # It walks every weekday between the newest stored session and today, so
+          # a missed run is picked up by the next one. --end is only for a test.
+          if [ -n "${END}" ]; then
+            echo "last session: $END (explicit)"
+            python3 scripts/flip_history.py --out . --end "$END"
+          else
+            echo "last session: today"
+            python3 scripts/flip_history.py --out .
+          fi
+          python3 - <<'PY'
+          import json
+          for p in ("analytics/fliplevels.json", "analytics/flipdrift.json"):
+              d = json.load(open(p))
+              print(p, "sessions", d.get("sessions"), "asof", d.get("asof"), "symbols", len(d.get("symbols", {})))
+          PY
+
+      - name: Commit the two views if they changed
+        if: ${{ inputs.dry_run != '1' }}
+        working-directory: /tmp/zo
+        run: |
+          set -euo pipefail
+          git config user.name "flip-history-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add analytics/fliplevels.json analytics/flipdrift.json
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git commit -q -m "flip history: $(date +%F)"
+          if git push -q origin HEAD:main; then
+            echo "pushed"
+            exit 0
+          fi
+          # Someone else moved main between the clone and the push. Unshallow so the
+          # rebase has history to work with, then push once more.
+          echo "push rejected, rebasing onto origin/main"
+          git fetch -q --unshallow origin main || git fetch -q origin main
+          git rebase -q origin/main
+          git push -q origin HEAD:main
+          echo "pushed after rebase"
