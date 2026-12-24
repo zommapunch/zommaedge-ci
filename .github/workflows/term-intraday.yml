@@ -42,7 +42,15 @@ jobs:
           export GITHUB_REPOSITORY=zommapunch/zommaedge
           git config user.name "term-bot"
           git config user.email "actions@users.noreply.github.com"
-          deadline=$((SECONDS + 190 * 60))
+          # Stop at the session close, not at a fixed 190 minutes: a run that starts
+          # late (a chained restart at 15:30) would otherwise keep fetching for hours
+          # after the close. 190 minutes stays the cap for a normal start.
+          close_epoch=$(TZ=Asia/Kolkata date -d 'today 15:47' +%s)
+          remain=$((close_epoch - $(date +%s)))
+          cap=$((190 * 60))
+          if [ "$remain" -gt "$cap" ]; then remain=$cap; fi
+          if [ "$remain" -le 0 ]; then echo "after the close - nothing to fetch"; exit 0; fi
+          deadline=$((SECONDS + remain))
           while [ "$SECONDS" -lt "$deadline" ]; do
             git fetch -q origin term || true
             git worktree remove --force /tmp/termwt 2>/dev/null || true
