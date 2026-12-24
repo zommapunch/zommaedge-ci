@@ -2,32 +2,38 @@ name: Tick tape recorder
 
 # Records the finest tape the free NSE path gives us, for the footprint chart that
 # cannot be built without it. Nothing free publishes NSE's trade tape, so this
-# samples what does exist: Yahoo's batched quote (last price, cumulative session
-# volume, epoch of the last trade) every 5 seconds for the fast list, and NSE's own
-# allIndices feed every 15 seconds for the indices.
+# samples what does exist:
+#
+#   lane q  Yahoo's batched quote every 10 s - last price, cumulative session
+#           volume, epoch of the last trade - for the stocks and for the three
+#           index prices the comparison needs.
+#   lane i  NSE's own allIndices feed every 15 s for the four indices: the
+#           undelayed side of the record, and the ruler the Yahoo delay gets
+#           measured against.
+#   lane v  per-strike option volume for the four indices every 2 minutes, read
+#           from the chain the OI workflow already publishes on the `oi` branch.
+#           No NSE request of its own: the index has no volume anywhere else
+#           free, and this must not add load to the exchange to get it.
 #
 # Writes to the `tape` branch of zommapunch/zommaedge, one file per slice, and
-# commits what it captured after every slice. A slice is ten minutes, so a dead
-# runner costs ten minutes of record, not the session.
+# commits what it captured after every slice. A slice is fifteen minutes, so a
+# dead runner costs fifteen minutes of record, not the session.
 #
 # Two rules hold it together:
 #
 #   one file per slice, never rewritten - a slice file is created once and never
-#   touched again, so overlapping runs cannot corrupt each other's rows and git
-#   stores each byte once;
+#   touched again, so overlapping runs cannot corrupt each other's rows, git
+#   stores each byte once, and the branch stays at 25 files a session instead of
+#   thousands;
 #
 #   pull-rebase-push, never force-push - the starts overlap by design, and a
 #   force-push from one run would delete the other run's slices.
 #
-# Three starts per session, each looping internally, because GitHub's scheduler
-# misses slots on this repo (same pattern as nifty-15s.yml and term-fast.yml).
+# Starts: the dispatcher Worker owns the session starts, so there are no crons
+# here except the ones that already exist elsewhere on this repo. Add a row for
+# this workflow if the Worker's schedule wants one.
 
 on:
-  schedule:
-    - cron: '35 3 * * 1-5'   # 09:05 IST
-    - cron: '15 4 * * 1-5'   # 09:45 IST, second chance if the 09:05 start is missed
-    - cron: '35 5 * * 1-5'   # 11:05 IST
-    - cron: '25 7 * * 1-5'   # 12:55 IST
   workflow_dispatch:
     inputs:
       mode:
@@ -35,7 +41,7 @@ on:
         default: "loop"
       minutes:
         description: "length of one slice in minutes"
-        default: "10"
+        default: "15"
 
 permissions:
   contents: write
@@ -63,12 +69,13 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           MINUTES: ${{ inputs.minutes }}
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
         run: |
           set -u
           git config --global user.name "tape-recorder"
           git config --global user.email "tape-recorder@users.noreply.github.com"
           mode=${MODE:-loop}
-          minutes=${MINUTES:-10}
+          minutes=${MINUTES:-15}
 
           if [ "$mode" = "dry" ]; then
             python3 scripts/tape_recorder.py --out /tmp/tapewt --minutes "$minutes" --dry-run --force
@@ -81,7 +88,7 @@ jobs:
             # 09:05 start plus a fixed cap died at 12:15 once already. F&O trades to
             # 15:45, so this runs to 15:47. A GitHub job cannot exceed 6 hours and a
             # 09:05 start would need 6h42m, so cap a run at 5h30m: it exits cleanly
-            # and the queued 11:05 or 12:55 start takes over to the close.
+            # and the next start takes over to the close.
             close_epoch=$(TZ=Asia/Kolkata date -d 'today 15:47' +%s)
             remain=$((close_epoch - $(date +%s)))
             cap=$((330 * 60))
@@ -90,16 +97,12 @@ jobs:
             deadline=$((SECONDS + remain))
           fi
 
-          slices=0
-          rows=0
           while [ "$SECONDS" -lt "$deadline" ]; do
             git fetch -q origin tape || true
             git worktree remove --force /tmp/tapewt 2>/dev/null || true
             rm -rf /tmp/tapewt
             git worktree add -q -B tape /tmp/tapewt origin/tape
-            if python3 scripts/tape_recorder.py --out /tmp/tapewt --minutes "$minutes"; then
-              slices=$((slices + 1))
-            else
+            if ! python3 scripts/tape_recorder.py --out /tmp/tapewt --minutes "$minutes"; then
               echo "slice ended with nothing captured"
             fi
             cd /tmp/tapewt
@@ -126,8 +129,3 @@ jobs:
             [ "$mode" = "once" ] && break
             sleep 5
           done
-          python3 - <<'PY'
-          import json, os
-          p = "/tmp/tapewt/tape/index.json"
-          print("index:", open(p).read() if os.path.exists(p) else "absent")
-          PY
