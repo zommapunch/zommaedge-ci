@@ -89,7 +89,7 @@ TOLERANCE_MIN = 35          # how late a start may be and still count as that sl
 # Before this instant the Worker did not exist, so no slot is judged: every row
 # before it was started by hand or by GitHub's cron, and judging them would only
 # fill the first alarm with history.
-DEPLOYED_AT = dt.datetime(2026, 12, 23, 19, 31, tzinfo=IST)
+DEPLOYED_AT = dt.datetime(2026, 12, 25, 0, 20, tzinfo=IST)
 TELEGRAM_CHAT = os.environ.get("TELEGRAM_CHAT_ID") or "7869346507"
 
 # The other half: a run can exist, look green, and still be producing nothing.
@@ -301,12 +301,19 @@ def main():
     if a.lookback_days:
         since = now - dt.timedelta(days=a.lookback_days)
 
+    # Read the calendar BEFORE the run-level loop: on a holiday the Worker skips every
+    # row, so a holiday day must never be judged for missing starts. Judging it made
+    # every post-holiday morning report a whole day of false misses (25 Dec 2026: 19 of
+    # them, on the first run after the 37-row deploy).
+    holidays, holiday_note = holiday_dates()
+
     # One API call per (repo, workflow), then judge every slot against it.
     cache, missing, untested = {}, [], []
     days = []
     d = since.date()
     while d <= now.date():
-        days.append(d)
+        if d.isoformat() not in holidays:
+            days.append(d)
         d += dt.timedelta(days=1)
 
     for row in ([] if a.liveness_only else ROWS):
@@ -356,7 +363,6 @@ def main():
         by_wf.setdefault(k, []).append(m["slot"])
 
     # The artefact half: a run that exists but has stopped producing.
-    holidays, holiday_note = holiday_dates()
     stalled, blind = [], []
     closed = None
     if now.date().isoformat() in holidays:
@@ -403,6 +409,8 @@ def main():
         else:
             lines.append(f"dispatcher health ok: every expected start fired in the window {span}, "
                          f"and every session branch that should be moving is moving")
+    elif closed:
+        lines.append(closed)
 
     if untested:
         lines.append("not checked: " + "; ".join(untested))
@@ -419,7 +427,8 @@ def main():
     # user learns to ignore, and then the one that matters goes unread.
     token = os.environ.get("TELEGRAM_TOKEN", "")
     if (by_wf or stalled or blind) and token and not a.no_telegram:
-        body = urllib.parse.urlencode({"text": text, "disable_web_page_preview": "true"}).encode()
+        body = urllib.parse.urlencode({"chat_id": TELEGRAM_CHAT, "text": text,
+                                       "disable_web_page_preview": "true"}).encode()
         try:
             urllib.request.urlopen(
                 urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body),
@@ -437,6 +446,7 @@ def crash(exc):
     token = os.environ.get("TELEGRAM_TOKEN", "")
     if token:
         body = urllib.parse.urlencode({
+            "chat_id": TELEGRAM_CHAT,
             "text": ("job health CRASHED - no check ran, so nothing below is a pass: "
                      f"{type(exc).__name__}: {exc}"),
             "disable_web_page_preview": "true"}).encode()
