@@ -200,7 +200,7 @@ def runs_since(repo_key, wf, since):
 def holiday_dates():
     """The NSE holiday calendar, from this repo's holidays.json.
 
-    Returns (set_of_dates, note). A missing or broken calendar is a note, not a
+    Returns (set_of_dates, note, valid_through). A missing or broken calendar is a note, not a
     reason to stay quiet: a false alarm is cheaper than a silent holiday-only bug.
     """
     here = os.path.dirname(os.path.abspath(__file__))
@@ -211,10 +211,11 @@ def holiday_dates():
         if p and os.path.exists(p):
             try:
                 d = json.load(open(p))
-                return {h["date"] for h in d.get("holidays") or []}, None
+                return ({h["date"] for h in d.get("holidays") or []}, None,
+                        d.get("valid_through"))
             except Exception as e:
-                return set(), f"holiday calendar unreadable ({e})"
-    return set(), "holiday calendar not found - judging every weekday"
+                return set(), f"holiday calendar unreadable ({e})", None
+    return set(), "holiday calendar not found - judging every weekday", None
 
 
 def branch_tip(repo_key, branch):
@@ -349,7 +350,27 @@ def main():
     # row, so a holiday day must never be judged for missing starts. Judging it made
     # every post-holiday morning report a whole day of false misses (25 Dec 2026: 19 of
     # them, on the first run after the 37-row deploy).
-    holidays, holiday_note = holiday_dates()
+    holidays, holiday_note, cal_valid = holiday_dates()
+
+    # A calendar that runs out stops matching, so every holiday becomes a trading day and
+    # the check keeps passing. Warn inside the last fortnight AND keep warning after the
+    # date has passed: the day it passes is the day that matters, and a quiet fortnight is
+    # exactly when a warning gets missed.
+    cal_warn = []
+    if cal_valid:
+        try:
+            vt = dt.date.fromisoformat(str(cal_valid))
+            left = (vt - now.date()).days
+            if left < 0:
+                cal_warn.append(f"holidays.json valid_through {vt.isoformat()} PASSED {-left} day(s) ago - "
+                                f"every holiday now reads as a trading day; refresh the calendar")
+            elif left <= 14:
+                cal_warn.append(f"holidays.json valid_through {vt.isoformat()} is {left} day(s) away - "
+                                f"refresh the calendar before then")
+        except Exception:
+            cal_warn.append(f"holidays.json valid_through is unreadable ({cal_valid!r})")
+    elif holidays:
+        cal_warn.append("holidays.json has no valid_through - its expiry cannot be watched")
 
     # One API call per (repo, workflow), then judge every slot against it.
     cache, missing, untested = {}, [], []
@@ -456,12 +477,16 @@ def main():
     elif closed:
         lines.append(closed)
 
+    if cal_warn:
+        lines.append("holiday calendar: " + "; ".join(cal_warn))
+
     if untested:
         lines.append("not checked: " + "; ".join(untested))
 
     text = "\n".join(lines) if lines else f"nothing to check at {now.strftime('%a %d %b %H:%M IST')}"
     if a.json:
-        print(json.dumps({"ok": not by_wf and not stalled and not blind, "missing": missing,
+        print(json.dumps({"ok": not by_wf and not stalled and not blind and not cal_warn, "missing": missing,
+                          "calendar": cal_warn,
                           "stalled": stalled, "blind": blind, "untested": untested,
                           "window_from": since.isoformat(), "window_to": now.isoformat()}, indent=1))
     else:
@@ -470,7 +495,7 @@ def main():
     # Only shout when something is actually missing: a daily "all ok" is noise the
     # user learns to ignore, and then the one that matters goes unread.
     token = os.environ.get("TELEGRAM_TOKEN", "")
-    if (by_wf or stalled or blind) and token and not a.no_telegram:
+    if (by_wf or stalled or blind or cal_warn) and token and not a.no_telegram:
         body = urllib.parse.urlencode({"chat_id": TELEGRAM_CHAT, "text": text,
                                        "disable_web_page_preview": "true"}).encode()
         try:
@@ -480,7 +505,7 @@ def main():
         except Exception as e:
             print(f"telegram send failed: {e}", file=sys.stderr)
 
-    return 1 if (by_wf or stalled or blind) else 0
+    return 1 if (by_wf or stalled or blind or cal_warn) else 0
 
 
 def crash(exc):
