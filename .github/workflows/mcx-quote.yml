@@ -1,8 +1,9 @@
 name: MCX quote snapshot
 
 # Single-refresh MCX snapshot, dispatched by the zommaedge-dispatcher Worker every
-# 15 minutes during MCX hours (09:00-23:15 IST, weekdays). One invocation, one
-# fetch, one commit, exit.
+# 15 minutes during MCX hours on weekdays: 09:00-23:30 IST normally, with the
+# seasonal close extended to 23:55 IST from Nov through Mar. One invocation,
+# one fetch, one commit, exit.
 #
 # It writes mcx.json to the `mcx` branch of the PRIVATE repo, which the site serves
 # at /d/mcx/mcx.json through its edge proxy, with the same 60s cache and the same
