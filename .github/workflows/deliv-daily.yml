@@ -79,6 +79,22 @@ jobs:
             echo "no change"
           else
             git commit -q -m "Indicators and scan replay $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            git pull -q --rebase origin main
-            git push -q origin HEAD:main
+            # A push race is not a failure of the job: main is written by several jobs and
+            # runs #4 and #5 both died here ("cannot lock ref ... but expected ...") because a
+            # single pull-rebase-push has no second chance. Retry the whole cycle.
+            pushed=0
+            for attempt in 1 2 3 4; do
+              git pull -q --rebase origin main || { sleep $((attempt * 5)); continue; }
+              if git push -q origin HEAD:main; then
+                echo "pushed on attempt $attempt"
+                pushed=1
+                break
+              fi
+              echo "push rejected on attempt $attempt; retrying"
+              sleep $((attempt * 5))
+            done
+            if [ "$pushed" -ne 1 ]; then
+              echo "could not push after 4 attempts - this is a real failure"
+              exit 1
+            fi
           fi
