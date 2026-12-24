@@ -1,0 +1,89 @@
+{
+ "source": "https://www.nseindia.com/resources/exchange-communication-holidays",
+ "source_secondary": "NSE circular NSE/CMTR/71775 dated 12 Dec 2025 (trading holidays for the calendar year 2026)",
+ "segment": "CM",
+ "read_on": "2026-12-24",
+ "note": "Trading holidays for the Capital Market segment. Read from the NSE holidays page and cross-checked against the annual circular; the page carried one extra date (15 Jan, a Maharashtra municipal election) that the circular did not, so the page is the list used here. Muhurat trading on Sunday 08 Nov 2026 is a special session, not a holiday, and is not listed. The Worker reads this file and skips session rows on these dates; if it cannot be read the Worker dispatches anyway and logs holiday_check_unavailable, because a missing calendar must never stop a market-day job.",
+ "holidays": [
+  {
+   "date": "2026-01-15",
+   "day": "Thursday",
+   "name": "Municipal Corporation Election - Maharashtra"
+  },
+  {
+   "date": "2026-01-26",
+   "day": "Monday",
+   "name": "Republic Day"
+  },
+  {
+   "date": "2026-03-03",
+   "day": "Tuesday",
+   "name": "Holi"
+  },
+  {
+   "date": "2026-03-26",
+   "day": "Thursday",
+   "name": "Shri Ram Navami"
+  },
+  {
+   "date": "2026-03-31",
+   "day": "Tuesday",
+   "name": "Shri Mahavir Jayanti"
+  },
+  {
+   "date": "2026-04-03",
+   "day": "Friday",
+   "name": "Good Friday"
+  },
+  {
+   "date": "2026-04-14",
+   "day": "Tuesday",
+   "name": "Dr. Baba Saheb Ambedkar Jayanti"
+  },
+  {
+   "date": "2026-05-01",
+   "day": "Friday",
+   "name": "Maharashtra Day"
+  },
+  {
+   "date": "2026-05-28",
+   "day": "Thursday",
+   "name": "Bakri Id"
+  },
+  {
+   "date": "2026-06-26",
+   "day": "Friday",
+   "name": "Muharram"
+  },
+  {
+   "date": "2026-09-14",
+   "day": "Monday",
+   "name": "Ganesh Chaturthi"
+  },
+  {
+   "date": "2026-10-02",
+   "day": "Friday",
+   "name": "Mahatma Gandhi Jayanti"
+  },
+  {
+   "date": "2026-10-20",
+   "day": "Tuesday",
+   "name": "Dussehra"
+  },
+  {
+   "date": "2026-11-10",
+   "day": "Tuesday",
+   "name": "Diwali-Balipratipada"
+  },
+  {
+   "date": "2026-11-24",
+   "day": "Tuesday",
+   "name": "Prakash Gurpurb Sri Guru Nanak Dev"
+  },
+  {
+   "date": "2026-12-25",
+   "day": "Friday",
+   "name": "Christmas"
+  }
+ ]
+}
