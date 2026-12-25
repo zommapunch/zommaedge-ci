@@ -134,12 +134,12 @@ jobs:
       - name: Publish to main
         run: |
           export GITHUB_REPOSITORY=zommapunch/zommaedge
-          git add scan/data.json scan/data-weekly.json scan/data-monthly.json scan/splits.json
+          git add scan/data.json scan/data-weekly.json scan/data-monthly.json scan/splits.json scan/ath.json scan/ath_refresh.json
           if git diff --cached --quiet; then
             echo "snapshot unchanged"
           else
             git commit -q -m "Scanner snapshot $(date -u +%FT%TZ)"
-            git pull -q --rebase origin main
+            git pull -q --rebase --autostash origin main
             git push -q origin HEAD:main
           fi
 
