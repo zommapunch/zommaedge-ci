@@ -7,10 +7,9 @@ name: Terminal 1-minute bars
 # because this repo's cron misses slots.
 
 on:
-  schedule:
-    - cron: '35 3 * * 1-5'   # 09:05 IST
-    - cron: '30 5 * * 1-5'   # 11:00 IST
-    - cron: '20 7 * * 1-5'   # 12:50 IST
+  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
+  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
+  # second starter, not a backup.
   workflow_dispatch:
 
 permissions:
