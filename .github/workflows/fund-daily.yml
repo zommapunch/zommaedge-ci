@@ -59,7 +59,12 @@ jobs:
             echo "no change"
             exit 0
           fi
-          git commit -q -m "NSE fundamentals $(TZ=Asia/Kolkata date +%F)"
+          ASOF=$(python3 -c 'import json;print(json.load(open("fund.json")).get("asof") or "")')
+          MTF=$(python3 -c 'import json;print(json.load(open("fund.json")).get("mtf_asof") or "")')
+          if [ -z "$ASOF" ]; then echo "fund.json carries no asof; refusing to label a commit with the run's own date" >&2; exit 1; fi
+          MSG="NSE fundamentals $ASOF"
+          if [ -n "$MTF" ] && [ "$MTF" != "$ASOF" ]; then MSG="$MSG (MTF $MTF)"; fi
+          git commit -q -m "$MSG"
           for i in 1 2 3 4; do
             git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
             if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
