@@ -72,6 +72,8 @@ ROWS = [
     ["zommaedge-ci", "term-fast.yml", "12:50", None, None, None],
     ["zommaedge-ci", "nifty-15s.yml", "09:15", None, None, None],
     ["zommaedge-ci", "nifty-15s.yml", "12:55", None, None, None],
+    ["zommaedge-ci", "tape.yml", "09:05", None, None, None],
+    ["zommaedge-ci", "tape.yml", "12:50", None, None, None],
     ["zommaedge-ci", "term-intraday.yml", "09:10", None, None, None],
     ["zommaedge-ci", "term-intraday.yml", "11:05", None, None, None],
     ["zommaedge-ci", "term-intraday.yml", "12:55", None, None, None],
