@@ -6,14 +6,13 @@ name: Book recorder
 #
 # It reads the chain the OI workflow already publishes - no NSE request of its
 # own - so this job adds no load on NSE. The script owns its own hard stop
-# (184 minutes), so three starts per session keep the record continuous the way
-# the chain publisher does, and a late cron only shortens one stretch.
+# (184 minutes); the dispatcher starts it three times a session, at 09:15,
+# 11:05 and 12:55, each start chaining into the next.
 
 on:
-  schedule:
-    - cron: '45 3 * * 1-5'   # 09:15 IST
-    - cron: '35 5 * * 1-5'   # 11:05 IST
-    - cron: '25 7 * * 1-5'   # 12:55 IST
+  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
+  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
+  # second starter, not a backup.
   workflow_dispatch:
 
 permissions:
