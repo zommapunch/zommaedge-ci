@@ -15,9 +15,8 @@ name: Terminal 1m bars, after the close
 # too, and both write a complete session, so the last writer is still correct.
 
 on:
-  schedule:
-    - cron: '5 10 * * 1-5'    # 15:35 IST
-    - cron: '20 10 * * 1-5'   # 15:50 IST
+  # Dispatch only. The Cloudflare dispatcher Worker owns this job's start; the
+  # cron that used to sit here fired hours late and made a second starter.
   workflow_dispatch:
 
 permissions:
