@@ -81,6 +81,7 @@ ROWS = [
     ["zommaedge-ci", "job-health.yml", "12:00", None, None, None],
     ["zommaedge-ci", "job-health.yml", "14:30", None, None, None],
     ["zommaedge-ci", "job-health.yml", "16:00", None, None, None],
+    ["zommaedge", "oi-weekly.yml", "16:10", None, None, 5],
     ["zommaedge-ci", "flip-history.yml", "20:15", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:45", None, None, None],
 ]
