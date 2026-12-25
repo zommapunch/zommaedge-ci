@@ -1,0 +1,146 @@
+name: Zomma scanner long history
+
+# Weekly and monthly bars older than the bhavcopy cache, plus the fundamentals,
+# the split and bonus events and the all-time highs the nightly build reads.
+# The bhavcopy cache is thirteen months deep, which is enough for daily work and
+# nowhere near enough for a 200-week or 200-month window, so those series come
+# from Yahoo. History only moves when a symbol splits or bonuses, and the fetch
+# rescales nothing itself - the build does that at the seam - so once a month is
+# the right cadence.
+#
+# One starter: the cron below, in this file. A monthly job that fires a few hours
+# late costs nothing, so this is the one place the scheduler is allowed to own the
+# start. No dispatcher row for it.
+#
+# The guard in the first step is the point of the file. This job rewrites files
+# for the universe in scan/data.json, so it refuses to run at all unless that
+# snapshot carries a session the bhav cache really holds: a holiday that filed
+# the previous day under its own date, a missing snapshot, or a snapshot dated
+# after today all stop the job before it writes anything. A file it cannot trust
+# must not be republished under a date that never traded.
+
+on:
+  schedule:
+    - cron: '0 4 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan-hist
+  cancel-in-progress: false
+
+jobs:
+  hist:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The snapshot must carry a session the cache really holds
+        id: asof
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          set -e
+          git fetch -q --depth 1 origin scan
+          python3 - <<'PY'
+          import datetime as dt
+          import json, os, subprocess, sys
+
+          def sh(*a):
+              return subprocess.run(a, capture_output=True, text=True, check=True).stdout
+
+          def stop(msg):
+              print("::error::" + msg)
+              sys.exit(1)
+
+          try:
+              doc = json.load(open("scan/data.json"))
+          except Exception as e:
+              stop("scan/data.json is missing or unreadable (%s) - publishing nothing" % e)
+          asof = str(doc.get("asof") or "")[:10]
+          if not asof:
+              stop("scan/data.json carries no session date - publishing nothing")
+          today = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=5, minutes=30)).date().isoformat()
+          if asof > today:
+              stop("scan/data.json is dated %s, after today (%s) - publishing nothing" % (asof, today))
+
+          days = []
+          for line in sh("git", "ls-tree", "--name-only", "origin/scan", "bhav/").splitlines():
+              name = line.strip()
+              if name.startswith("bhav/") and name.endswith(".json"):
+                  days.append(name[len("bhav/"):-len(".json")])
+          days.sort()
+          if asof not in days:
+              stop("scan/data.json says %s but the bhav cache holds no such session (newest %s) - publishing nothing"
+                   % (asof, days[-1] if days else "none"))
+          i = days.index(asof)
+          if i > 0:
+              prev = days[i - 1]
+              a = sh("git", "rev-parse", "origin/scan:bhav/%s.json" % asof).strip()
+              b = sh("git", "rev-parse", "origin/scan:bhav/%s.json" % prev).strip()
+              if a == b:
+                  stop("%s is byte-identical to %s - the cache filed one session under two dates - publishing nothing"
+                       % (asof, prev))
+          print("session %s is in the cache: %d sessions, previous %s" % (asof, len(days), days[i - 1] if i else "none"))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write("asof=%s\n" % asof)
+          PY
+      - name: Refresh the long history
+        run: python3 scripts/scan_hist_fetch.py --universe scan/data.json --out scan/hist.json --refresh
+      - name: Refresh the fundamentals
+        run: python3 scripts/scan_fund_fetch.py --universe scan/data.json --out scan/fund.json --refresh
+      - name: Refresh split and bonus events
+        run: python3 scripts/scan_split_fetch.py --universe scan/data.json --out scan/splits.json --refresh
+      - name: Refresh the all-time highs
+        run: python3 scripts/scan_ath_fetch.py --symbols scan/data.json --out scan/ath.json
+      - name: Commit, if every file was written by this run
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          set -e
+          python3 - <<'PY'
+          import datetime as dt
+          import json, sys
+
+          need = ["scan/hist.json", "scan/fund.json", "scan/splits.json", "scan/ath.json"]
+          today = dt.datetime.now(dt.timezone.utc).date().isoformat()
+          bad, said = [], []
+          for p in need:
+              try:
+                  doc = json.load(open(p))
+              except Exception as e:
+                  bad.append("%s: %s" % (p, e))
+                  continue
+              rows = doc.get("rows") or {}
+              built = str(doc.get("built") or "")[:10]
+              if not rows:
+                  bad.append("%s: no rows" % p)
+              elif built != today:
+                  bad.append("%s: built %s, not today (%s)" % (p, built or "nothing", today))
+              else:
+                  said.append("%s %d rows" % (p, len(rows)))
+          if bad:
+              print("::error::not publishing: " + "; ".join(bad))
+              sys.exit(1)
+          print("rewritten today: " + ", ".join(said))
+          PY
+          git config user.name "scan-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add scan/hist.json scan/fund.json scan/splits.json scan/ath.json
+          if git diff --cached --quiet; then
+            echo "history unchanged"
+          else
+            git commit -q -m "Scanner history and fundamentals for session ${{ steps.asof.outputs.asof }} ($(date -u +%FT%TZ))"
+            git pull -q --rebase --autostash origin main
+            git push -q origin HEAD:main
+            echo "pushed"
+          fi
