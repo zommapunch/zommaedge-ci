@@ -12,9 +12,9 @@ name: GEX push
 # Dispatch by hand for a single line: mode=once sends one, mode=dry prints one.
 
 on:
-  schedule:
-    - cron: '45 3 * * 1-5'   # 09:15 IST
-    - cron: '0 6 * * 1-5'    # 11:30 IST, covers a missed first start
+  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
+  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
+  # second starter, not a backup.
   workflow_dispatch:
     inputs:
       mode:
