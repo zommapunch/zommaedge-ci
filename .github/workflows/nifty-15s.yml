@@ -17,11 +17,9 @@ name: NIFTY 15-second recorder
 # misses slots on this repo (same pattern as oi-chain.yml and gex-push.yml).
 
 on:
-  schedule:
-    - cron: '45 3 * * 1-5'   # 09:15 IST
-    - cron: '15 4 * * 1-5'   # 09:45 IST, second chance if the 09:15 start is missed
-    - cron: '35 5 * * 1-5'   # 11:05 IST
-    - cron: '25 7 * * 1-5'   # 12:55 IST
+  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
+  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
+  # second starter, not a backup.
   workflow_dispatch:
     inputs:
       mode:
