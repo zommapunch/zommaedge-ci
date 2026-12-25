@@ -48,6 +48,7 @@ ROWS = [
     ["zommaedge-ci", "gex-push.yml", "09:14", None, None, None],
     ["zommaedge-ci", "gex-push.yml", "11:30", None, None, None],
     ["zommaedge-ci", "gex-push.yml", "14:50", None, None, None],
+    ["zommaedge-ci", "oi-chain.yml", "08:30", None, None, None],
     ["zommaedge-ci", "oi-chain.yml", "09:14", None, None, None],
     ["zommaedge-ci", "oi-chain.yml", "11:05", None, None, None],
     ["zommaedge-ci", "oi-chain.yml", "12:55", None, None, None],
@@ -81,7 +82,7 @@ ROWS = [
     ["zommaedge-ci", "job-health.yml", "12:00", None, None, None],
     ["zommaedge-ci", "job-health.yml", "14:30", None, None, None],
     ["zommaedge-ci", "job-health.yml", "16:00", None, None, None],
-    ["zommaedge", "oi-weekly.yml", "16:10", None, None, 5],
+    ["zommaedge", "oi-weekly.yml", "16:10", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:15", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:45", None, None, None],
 ]
