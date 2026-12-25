@@ -84,7 +84,7 @@ jobs:
             # single pull-rebase-push has no second chance. Retry the whole cycle.
             pushed=0
             for attempt in 1 2 3 4; do
-              git pull -q --rebase origin main || { sleep $((attempt * 5)); continue; }
+              git pull -q --rebase --autostash origin main || { sleep $((attempt * 5)); continue; }
               if git push -q origin HEAD:main; then
                 echo "pushed on attempt $attempt"
                 pushed=1
