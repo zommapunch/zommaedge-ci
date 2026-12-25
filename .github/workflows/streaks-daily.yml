@@ -72,6 +72,6 @@ jobs:
             echo "site copy unchanged"
           else
             git commit -q -m "Streaks $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            git pull -q --rebase origin main
+            git pull -q --rebase --autostash origin main
             git push -q origin HEAD:main
           fi
