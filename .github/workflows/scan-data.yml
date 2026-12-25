@@ -67,19 +67,96 @@ jobs:
           git worktree add -q -B oi /tmp/oiw origin/oi
           git worktree add -q -B deliv /tmp/dw origin/deliv
 
+      # A split since the last monthly refresh is not in splits.json yet, so ask Yahoo for
+      # the events first: without this the guard below cannot see the split it must catch.
+      - name: Refresh the split and bonus events
+        run: python3 scripts/scan_split_fetch.py --universe scan/data.json --out scan/splits.json --refresh
+
+      # The build refuses to publish a high on an old share basis. Refusing is right;
+      # refusing silently until a person notices is not. So: ask first, refresh the highs
+      # once, then build - and if it is still stale, stop and say so where a person looks.
+      - name: Do the all-time highs predate a split?
+        id: ath
+        run: |
+          set +e
+          python3 scripts/scan_ath_guard.py --splits scan/splits.json --ath scan/ath.json --marker scan/ath_refresh.json
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Refresh the all-time highs after a split
+        if: steps.ath.outputs.code == '10'
+        run: python3 scripts/scan_ath_fetch.py --universe scan/data.json --out scan/ath.json
+
+      # A name that fell hard with no split or bonus on record is either a corporate action
+      # Yahoo has not listed or a demerger, and only a person can say which. Publishing is
+      # right either way; passing it in silence is not. Said once per drop, never blocking.
+      - name: Say when a big drop has no event on record
+        id: drops
+        if: always()
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          set +e
+          out=$(python3 scripts/scan_ath_guard.py --splits scan/splits.json --marker scan/ath_refresh.json --notify-drops)
+          code=$?
+          echo "$out"
+          if [ "$code" != "0" ]; then echo "the drop note failed (code $code) - publishing anyway"; fi
+          case "$out" in *"said 1"*) echo "said=1" >> "$GITHUB_OUTPUT";; esac
+
+      - name: Keep the refreshed highs and the day marker
+        if: steps.ath.outputs.code == '10' || steps.drops.outputs.said == '1'
+        run: |
+          git add scan/ath.json scan/ath_refresh.json
+          if git diff --cached --quiet; then
+            echo "highs and marker unchanged"
+          else
+            git commit -q -m "Scanner: all-time highs refetched after a split, and the drop note said ($(date -u +%FT%TZ))"
+            git pull -q --rebase origin main
+            git push -q origin HEAD:main
+          fi
+
+      # Runs after a refresh too: if the highs still predate the split, publish nothing and
+      # put the symbol and the date in front of a person instead of in a log nobody reads.
+      - name: Stop when the highs still predate a split
+        if: steps.ath.outputs.code != '0'
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          set +e
+          python3 scripts/scan_ath_guard.py --splits scan/splits.json --ath scan/ath.json --marker scan/ath_refresh.json --escalate
+          code=$?
+          if [ "$code" = "0" ]; then echo "the highs are current now"; exit 0; fi
+          echo "still stale after a refresh - publishing nothing"
+          exit 1
+
       - name: Build the snapshot
-        run: python3 scripts/scan_build.py --bhav /tmp/sc/bhav --levels /tmp/oiw --signals /tmp/dw/signals.json --out scan
+        run: python3 scripts/scan_build.py --bhav /tmp/sc/bhav --levels /tmp/oiw --signals /tmp/dw/signals.json --out scan --tf all --cols-dir /tmp/sc/uni
 
       - name: Publish to main
         run: |
           export GITHUB_REPOSITORY=zommapunch/zommaedge
-          git add scan/data.json
+          git add scan/data.json scan/data-weekly.json scan/data-monthly.json scan/splits.json
           if git diff --cached --quiet; then
             echo "snapshot unchanged"
           else
             git commit -q -m "Scanner snapshot $(date -u +%FT%TZ)"
             git pull -q --rebase origin main
             git push -q origin HEAD:main
+          fi
+
+      # The page reads the wide snapshot from the scan branch through /d/scan/uni/, one file
+      # per field, so a scan fetches only the columns it names. The build wrote them into the
+      # scan worktree above; this commits them there, not into main, which keeps the 5 MB a
+      # night out of the tree the pages are built from.
+      - name: Publish the wide snapshot to the scan branch
+        run: |
+          cd /tmp/sc
+          git add -A uni
+          if git diff --cached --quiet; then
+            echo "columns unchanged"
+          else
+            git commit -q -m "Scanner columns $(date -u +%FT%TZ)"
+            git pull -q --rebase origin scan
+            git push -q origin scan
           fi
 
       - name: Deploy the site
