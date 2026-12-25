@@ -1,0 +1,69 @@
+name: NSE fundamentals daily
+
+# P/E, market cap, issue size, face value, delivery, the 52-week high and low,
+# ISIN and the MTF book for every scrip NSE lists, from NSE's own files.
+#
+# Writes one file, fund.json, at the root of main. The terminal reads it once,
+# when a stock's details are opened, so 3,285 names cost the same as 218. It is
+# one file rather than a data branch because the /d/<branch> proxy only serves
+# the branches in its own list, and a file on main needs no proxy at all.
+#
+# Timing: NSE writes the PR bundle (market cap, face value, issue size) at about
+# 16:33 IST, and the Margin Trading Disclosure is a T+1 file. A 19:10 start picks
+# up the same session's prices and the previous session's MTF book, and the page
+# prints both dates. On a holiday every file it wants is missing or carries
+# another date, the script exits 1, and main keeps its last good fund.json.
+#
+# Starter: dispatch only, like the rest of the daily jobs - the dispatcher owns
+# the starts, and it needs a row for this job. Without one nothing runs it.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fund-daily
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch NSE's files and write fund.json
+        run: |
+          set -euo pipefail
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          python3 scripts/fund_fetch.py --out .
+      - name: Publish it
+        run: |
+          set -euo pipefail
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          git config user.name "fund-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add fund.json
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git commit -q -m "NSE fundamentals $(TZ=Asia/Kolkata date +%F)"
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
+            echo "push attempt $i failed"
+            sleep $((i * 5))
+            if [ "$i" = "4" ]; then echo "could not push to main after 4 attempts"; exit 1; fi
+          done
