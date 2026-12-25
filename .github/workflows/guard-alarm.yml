@@ -1,0 +1,48 @@
+name: Guard alarm
+
+# The alarm path for the dispatcher's repo-wipe guard.
+#
+# Why this exists: the Worker cannot read a repository secret, so it cannot hold the
+# Telegram token. This workflow can - it is the same TELEGRAM_TOKEN secret that
+# job-health.yml and chart-alerts.yml already use - so the Worker dispatches this file
+# with one line of text and this file delivers it. Nothing new is stored anywhere.
+#
+# It lives in this repo, not in zommapunch/zommaedge, on purpose: the thing being
+# guarded is that repo, and an alarm that lives inside the thing that may have been
+# wiped is not an alarm.
+#
+# It prints Telegram's own ok flag and fails red when ok is not true, so a run that
+# went green means the message was accepted, not merely that the script exited 0.
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "the line to send to Telegram"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send the line
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          ALARM_TEXT: ${{ inputs.text }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEGRAM_TOKEN}" ]; then
+            echo "no TELEGRAM_TOKEN secret in this repo - the alarm cannot send"
+            exit 1
+          fi
+          body=$(python3 -c 'import json,os; print(json.dumps({"chat_id":"7869346507","text":os.environ["ALARM_TEXT"],"disable_web_page_preview":True}))')
+          code=$(curl -sS -o /tmp/resp.json -w '%{http_code}' \
+            -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+            -H 'content-type: application/json' -d "$body")
+          echo "telegram http ${code}"
+          cat /tmp/resp.json
+          python3 -c 'import json,sys; d=json.load(open("/tmp/resp.json")); print("DELIVERED" if d.get("ok") else "FAILED"); sys.exit(0 if d.get("ok") else 1)'
