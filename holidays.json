@@ -4,7 +4,7 @@
  "segment": "CM",
  "read_on": "2026-12-25",
  "valid_through": "2027-12-31",
- "note": "Trading holidays for the Capital Market segment, weekday dates only (the Worker already skips weekends). 2026 dates are kept for lookback; 2027 dates are from circular NSE/CMTR/78111 and cover every weekday closure it lists, so the file is valid through 2027-12-31. Muhurat trading on Fri 29 Oct 2027 is a special session, not a holiday, and is not listed. valid_through is load-bearing: the Worker logs holiday_calendar_expired on every wake after it and job_health raises before it, because a calendar that quietly runs out makes every holiday look like a trading day.",
+ "note": "Trading holidays for the Capital Market segment, weekday dates only (the Worker already skips weekends). 2026 dates are kept for lookback; 2027 dates are from circular NSE/CMTR/78111 and cover every weekday closure it lists, so the file is valid through 2027-12-31. 2027-10-29 (Diwali Laxmi Pujan) IS a holiday: there is no ordinary CM session that day. NSE has said it will run a muhurat session on that date and has not notified the timing, so it is deliberately absent from special_sessions - when the timing is notified, add it as {date, from, to, name} exactly as holidays-mcx.json carries its muhurat, and the Worker will fire that window. The 2026 muhurat (Sunday 08 Nov 2026) is past and is not carried: its CM window was never sourced from an NSE CM circular, and no row depends on it now. valid_through is load-bearing: the Worker logs holiday_calendar_expired on every wake after it and job_health raises before it, because a calendar that quietly runs out makes every holiday look like a trading day.",
  "holidays": [
   {
    "date": "2026-01-15",
@@ -136,5 +136,6 @@
    "day": "Friday",
    "name": "Diwali Laxmi Pujan"
   }
- ]
+ ],
+ "special_sessions": []
 }
