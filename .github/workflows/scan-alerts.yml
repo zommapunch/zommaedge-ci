@@ -8,9 +8,9 @@ name: Scan alerts
 # Dispatch by hand: mode=test (one line, proves the channel), dry (print, send nothing).
 
 on:
-  schedule:
-    - cron: '45 13 * * 1-5'   # 19:15 IST, after the 18:15 snapshot build
-    - cron: '50 15 * * 1-5'   # 21:20 IST, catch-up
+  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
+  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
+  # second starter, not a backup.
   workflow_dispatch:
     inputs:
       mode:
