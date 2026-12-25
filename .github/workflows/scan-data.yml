@@ -105,12 +105,12 @@ jobs:
       - name: Keep the refreshed highs and the day marker
         if: steps.ath.outputs.code == '10' || steps.drops.outputs.said == '1'
         run: |
-          git add scan/ath.json scan/ath_refresh.json
+          git add -A scan/
           if git diff --cached --quiet; then
             echo "highs and marker unchanged"
           else
             git commit -q -m "Scanner: all-time highs refetched after a split, and the drop note said ($(date -u +%FT%TZ))"
-            git pull -q --rebase origin main
+            git pull -q --rebase --autostash origin main
             git push -q origin HEAD:main
           fi
 
@@ -155,7 +155,7 @@ jobs:
             echo "columns unchanged"
           else
             git commit -q -m "Scanner columns $(date -u +%FT%TZ)"
-            git pull -q --rebase origin scan
+            git pull -q --rebase --autostash origin scan
             git push -q origin scan
           fi
 
