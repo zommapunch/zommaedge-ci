@@ -6,8 +6,9 @@ name: Weekly workbook
 # trading day closes - and stays complete if the last day of the week is shut.
 
 on:
-  schedule:
-    - cron: '40 10 * * 1-5'   # 15:35 IST
+  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
+  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
+  # second starter, not a backup.
   workflow_dispatch:
 
 permissions:
