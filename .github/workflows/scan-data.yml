@@ -56,7 +56,13 @@ jobs:
             echo "cache unchanged"
           else
             git commit -q -m "Bhavcopy cache $(date -u +%FT%TZ)"
-            git push -q origin scan
+            for i in 1 2 3 4; do
+              git pull -q --rebase --autostash origin scan || git rebase --abort 2>/dev/null || true
+              if git push -q origin scan; then echo "pushed on attempt $i"; break; fi
+              echo "push attempt $i failed"
+              sleep $((i * 5))
+              if [ "$i" = "4" ]; then echo "could not push the cache to the scan branch after 4 attempts"; exit 1; fi
+            done
           fi
 
       - name: Level and signal worktrees
@@ -71,6 +77,14 @@ jobs:
       # the events first: without this the guard below cannot see the split it must catch.
       - name: Refresh the split and bonus events
         run: python3 scripts/scan_split_fetch.py --universe scan/data.json --out scan/splits.json --refresh
+
+      # A split in a name the monthly sweep never reaches still shows as a -50% bar, and every
+      # average spanning it is then wrong. So after the sweep, ask Yahoo about exactly the names
+      # that moved like a split in the newest session - one or two requests a night - and merge
+      # what comes back into the same file. This also fills drops_no_event, which the Telegram
+      # note below reads.
+      - name: Ask about the names that moved like a split
+        run: python3 scripts/scan_split_fetch.py --out scan/splits.json --bhav /tmp/sc/bhav --drops-only
 
       # The build refuses to publish a high on an old share basis. Refusing is right;
       # refusing silently until a person notices is not. So: ask first, refresh the highs
@@ -110,8 +124,13 @@ jobs:
             echo "highs and marker unchanged"
           else
             git commit -q -m "Scanner: all-time highs refetched after a split, and the drop note said ($(date -u +%FT%TZ))"
-            git pull -q --rebase --autostash origin main
-            git push -q origin HEAD:main
+            for i in 1 2 3 4; do
+              git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+              if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
+              echo "push attempt $i failed"
+              sleep $((i * 5))
+              if [ "$i" = "4" ]; then echo "could not push to main after 4 attempts"; exit 1; fi
+            done
           fi
 
       # Runs after a refresh too: if the highs still predate the split, publish nothing and
@@ -139,8 +158,13 @@ jobs:
             echo "snapshot unchanged"
           else
             git commit -q -m "Scanner snapshot $(date -u +%FT%TZ)"
-            git pull -q --rebase --autostash origin main
-            git push -q origin HEAD:main
+            for i in 1 2 3 4; do
+              git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+              if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
+              echo "push attempt $i failed"
+              sleep $((i * 5))
+              if [ "$i" = "4" ]; then echo "could not push to main after 4 attempts"; exit 1; fi
+            done
           fi
 
       # The page reads the wide snapshot from the scan branch through /d/scan/uni/, one file
@@ -155,8 +179,13 @@ jobs:
             echo "columns unchanged"
           else
             git commit -q -m "Scanner columns $(date -u +%FT%TZ)"
-            git pull -q --rebase --autostash origin scan
-            git push -q origin scan
+            for i in 1 2 3 4; do
+              git pull -q --rebase --autostash origin scan || git rebase --abort 2>/dev/null || true
+              if git push -q origin scan; then echo "pushed on attempt $i"; break; fi
+              echo "push attempt $i failed"
+              sleep $((i * 5))
+              if [ "$i" = "4" ]; then echo "could not push to the scan branch after 4 attempts"; exit 1; fi
+            done
           fi
 
       - name: Deploy the site
