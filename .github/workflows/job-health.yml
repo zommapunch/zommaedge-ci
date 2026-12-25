@@ -7,14 +7,14 @@ name: Job health
 # at each expected slot in the run history, and messages Telegram when one is
 # missing.
 #
-# It carries its own cron on purpose: an alarm started only by the thing it watches
-# is not an alarm. The Worker also has 08:35 and 16:00 rows pointing here, so the
-# check is punctual when the Worker is healthy and still happens when it is not.
+# It used to carry its own crons as well, on the argument that an alarm started
+# only by the thing it watches is not an alarm. The Worker's 08:35 and 16:00 rows
+# start it now, and the cron made it run twice at each slot - two summaries a slot -
+# so the crons are gone. The script and the probe below are untouched.
 
 on:
-  schedule:
-    - cron: '5 3 * * 1-5'    # 08:35 IST, before the open
-    - cron: '30 10 * * 1-5'  # 16:00 IST, after the close
+  # Dispatch only. The Cloudflare dispatcher Worker owns this job's start; the
+  # cron that used to sit here fired hours late and made a second starter.
   workflow_dispatch:
     inputs:
       probe:
