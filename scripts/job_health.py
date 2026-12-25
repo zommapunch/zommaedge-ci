@@ -116,6 +116,9 @@ ROWS = [
     ["zommaedge", "oi-weekly.yml", "16:10", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:15", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:45", None, None, None],
+    # fund-daily: the Worker row went in at 18:40 on 26 Dec and moves to 19:10; this follows
+    # the deployed table, which is what job_health judges starts against.
+    ["zommaedge-ci", "fund-daily.yml", "19:10", None, None, None],
 ]
 
 REPOS = {"zommaedge-ci": "zommapunch/zommaedge-ci", "zommaedge": "zommapunch/zommaedge"}
