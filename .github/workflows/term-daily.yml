@@ -5,9 +5,9 @@ name: Terminal daily bars
 # `term` branch, once before the open and once after the close.
 
 on:
-  schedule:
-    - cron: '30 1 * * 1-5'    # 07:00 IST
-    - cron: '30 11 * * 1-5'   # 17:00 IST
+  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
+  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
+  # second starter, not a backup.
   workflow_dispatch:
 
 permissions:
