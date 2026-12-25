@@ -86,6 +86,25 @@ ROWS = [
     ["zommaedge", "book-record.yml", "09:15", None, None, None],
     ["zommaedge", "book-record.yml", "11:05", None, None, None],
     ["zommaedge", "book-record.yml", "12:55", None, None, None],
+    ["zommaedge", "deliv-backfill.yml", "00:00", 15, "23:45", None],
+    ["zommaedge", "fii-daily.yml", "08:00", None, None, None],
+    ["zommaedge", "fii-daily.yml", "10:45", None, None, None],
+    ["zommaedge", "oi-alerts.yml", "09:20", None, None, None],
+    ["zommaedge", "oi-alerts.yml", "11:40", None, None, None],
+    ["zommaedge", "scan-daily.yml", "16:00", None, None, None],
+    ["zommaedge", "streaks-daily.yml", "16:15", None, None, None],
+    ["zommaedge", "streaks-daily.yml", "20:30", None, None, None],
+    ["zommaedge", "term-daily.yml", "07:00", None, None, None],
+    ["zommaedge", "term-daily.yml", "17:00", None, None, None],
+    ["zommaedge-ci", "term-topup.yml", "15:35", None, None, None],
+    ["zommaedge-ci", "term-topup.yml", "15:50", None, None, None],
+    ["zommaedge", "mf-ownership.yml", "08:15", None, None, None],
+    ["zommaedge", "mf-ownership.yml", "19:45", None, None, None],
+    ["zommaedge", "mtf-daily.yml", "19:15", None, None, None],
+    ["zommaedge", "mtf-daily.yml", "19:45", 30, "23:45", None],
+    ["zommaedge", "mtf-daily.yml", "00:15", 30, "01:15", None, "prev"],
+    ["zommaedge", "mtf-daily.yml", "01:45", None, None, None, "prev"],
+    ["zommaedge", "mtf-daily.yml", "02:00", None, None, None, "prev"],
     ["zommaedge", "oi-weekly.yml", "16:10", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:15", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:45", None, None, None],
@@ -98,7 +117,7 @@ TOLERANCE_MIN = 35          # how late a start may be and still count as that sl
 # Before this instant the Worker did not exist, so no slot is judged: every row
 # before it was started by hand or by GitHub's cron, and judging them would only
 # fill the first alarm with history.
-DEPLOYED_AT = dt.datetime(2026, 12, 25, 0, 20, tzinfo=IST)   # 42-row table; the 46-row table (chart-alerts 11:00, book-record x3) went live 11:05 IST on a holiday, so no earlier slot was due
+DEPLOYED_AT = dt.datetime(2026, 12, 25, 0, 20, tzinfo=IST)   # 42-row table; the 46-row table went live 11:05 IST and the 65-row table 13:17 IST, both on a holiday, so no earlier slot was due
 TELEGRAM_CHAT = os.environ.get("TELEGRAM_CHAT_ID") or "7869346507"
 
 # The other half: a run can exist, look green, and still be producing nothing.
@@ -447,7 +466,16 @@ def main():
                 untested.append(note)
             continue
         tol = dt.timedelta(minutes=(row[3] or TOLERANCE_MIN))
+        # A row marked 'prev' fires after midnight and belongs to the session that ended
+        # the evening before (MTF's retry ladder). It is due only when the PREVIOUS day
+        # was a trading day, so a Monday 00:15 slot is not a miss and a Saturday one is
+        # the Worker doing its job, not a stray.
+        prev_day_row = len(row) > 6 and row[6] == "prev"
         for day in days:
+            if prev_day_row:
+                pd = day - dt.timedelta(days=1)
+                if pd.isoweekday() > 5 or pd.isoformat() in holidays:
+                    continue
             for slot in slots_for(row, day):
                 if slot > now or slot < DEPLOYED_AT:
                     continue
