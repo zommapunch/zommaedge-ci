@@ -73,3 +73,10 @@ jobs:
             git worktree remove --force /tmp/termwt 2>/dev/null || true
             sleep 900
           done
+          now_ist=$(TZ=Asia/Kolkata date +%H:%M)
+          if [ "$now_ist" \< "15:47" ]; then
+            echo "STOPPED BY THE 190-MINUTE CAP at $now_ist IST, not by the close."
+            echo "The intraday files end at this cycle. A later start must cover the rest of the session."
+          else
+            echo "stopped at $now_ist IST: the session's close has passed."
+          fi
