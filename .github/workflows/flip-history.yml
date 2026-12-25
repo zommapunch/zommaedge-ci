@@ -7,7 +7,7 @@ name: Flip history
 # Why it lives here: the private repo's publisher token has no workflow scope, so
 # this cannot be a workflow in zommapunch/zommaedge. The Worker can dispatch here.
 #
-# One starter, no schedule: the Worker's 19:30 IST weekday row starts it.
+# One starter, no schedule: the Worker's 20:15 and 20:45 IST weekday rows start it.
 # It writes only these two files on main. It never touches the oi branch, the
 # settled set, or any other branch.
 
