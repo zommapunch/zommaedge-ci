@@ -83,6 +83,8 @@ ROWS = [
     ["zommaedge-ci", "job-health.yml", "12:00", None, None, None],
     ["zommaedge-ci", "job-health.yml", "14:30", None, None, None],
     ["zommaedge-ci", "job-health.yml", "16:00", None, None, None],
+    ["zommaedge", "opt-snap.yml", "09:10", None, None, None],
+    ["zommaedge", "opt-snap.yml", "12:05", None, None, None],
     ["zommaedge-ci", "term-intraday.yml", "12:50", None, None, None],
     ["zommaedge-ci", "term-intraday.yml", "15:40", None, None, None],
     ["zommaedge", "book-record.yml", "09:15", None, None, None],
@@ -119,7 +121,7 @@ TOLERANCE_MIN = 35          # how late a start may be and still count as that sl
 # Before this instant the Worker did not exist, so no slot is judged: every row
 # before it was started by hand or by GitHub's cron, and judging them would only
 # fill the first alarm with history.
-DEPLOYED_AT = dt.datetime(2026, 12, 25, 0, 20, tzinfo=IST)   # 42-row table; the 46-row table went live 11:05 IST and the 65-row table 13:17 IST and the 67-row table 13:58 IST, both on a holiday, so no earlier slot was due
+DEPLOYED_AT = dt.datetime(2026, 12, 25, 0, 20, tzinfo=IST)   # 42-row table; the 46-row table went live 11:05 IST and the 65-row table 13:17 IST the 67-row table 13:58 IST and the 69-row table 14:07 IST, both on a holiday, so no earlier slot was due
 TELEGRAM_CHAT = os.environ.get("TELEGRAM_CHAT_ID") or "7869346507"
 
 # The other half: a run can exist, look green, and still be producing nothing.
