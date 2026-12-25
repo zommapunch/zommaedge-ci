@@ -82,6 +82,7 @@ ROWS = [
     ["zommaedge-ci", "job-health.yml", "14:30", None, None, None],
     ["zommaedge-ci", "job-health.yml", "16:00", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:15", None, None, None],
+    ["zommaedge-ci", "flip-history.yml", "20:45", None, None, None],
 ]
 
 REPOS = {"zommaedge-ci": "zommapunch/zommaedge-ci", "zommaedge": "zommapunch/zommaedge"}
