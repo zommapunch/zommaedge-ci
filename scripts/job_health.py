@@ -45,6 +45,7 @@ API = "https://api.github.com"
 ROWS = [
     ["zommaedge-ci", "events-major-weekly.yml", "08:00", None, None, 1],
     ["zommaedge-ci", "chart-alerts.yml", "08:50", None, None, None],
+    ["zommaedge-ci", "chart-alerts.yml", "11:00", None, None, None],
     ["zommaedge-ci", "gex-push.yml", "09:14", None, None, None],
     ["zommaedge-ci", "gex-push.yml", "11:30", None, None, None],
     ["zommaedge-ci", "gex-push.yml", "14:50", None, None, None],
@@ -82,6 +83,9 @@ ROWS = [
     ["zommaedge-ci", "job-health.yml", "12:00", None, None, None],
     ["zommaedge-ci", "job-health.yml", "14:30", None, None, None],
     ["zommaedge-ci", "job-health.yml", "16:00", None, None, None],
+    ["zommaedge", "book-record.yml", "09:15", None, None, None],
+    ["zommaedge", "book-record.yml", "11:05", None, None, None],
+    ["zommaedge", "book-record.yml", "12:55", None, None, None],
     ["zommaedge", "oi-weekly.yml", "16:10", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:15", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:45", None, None, None],
@@ -94,7 +98,7 @@ TOLERANCE_MIN = 35          # how late a start may be and still count as that sl
 # Before this instant the Worker did not exist, so no slot is judged: every row
 # before it was started by hand or by GitHub's cron, and judging them would only
 # fill the first alarm with history.
-DEPLOYED_AT = dt.datetime(2026, 12, 25, 0, 20, tzinfo=IST)
+DEPLOYED_AT = dt.datetime(2026, 12, 25, 0, 20, tzinfo=IST)   # 42-row table; the 46-row table (chart-alerts 11:00, book-record x3) went live 11:05 IST on a holiday, so no earlier slot was due
 TELEGRAM_CHAT = os.environ.get("TELEGRAM_CHAT_ID") or "7869346507"
 
 # The other half: a run can exist, look green, and still be producing nothing.
