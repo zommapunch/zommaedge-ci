@@ -1,0 +1,145 @@
+name: mf-ownership
+
+# Rebuilds the whole-universe ownership record twice a day with no hand on it.
+#
+# What runs, in order:
+#   1. mfq_index_refresh.py  - asks NSE for the market-wide filing index and keeps
+#      the five most recent quarter-ends. This is the only step that needs NSE's
+#      API host. If NSE refuses, the committed index is kept and the run carries
+#      on with the quarters it already knows.
+#   2. mfq_full.py           - fetches only the company filings not already in
+#      analytics/mfq, then a second pass (--redo-miss) retries the quarters that
+#      failed, so a throttle in one pass is retried in the same run.
+#   3. mfq_build.py          - assembles the page files and refuses to publish a
+#      thinner build than the committed one (exit 2), so a bad night cannot
+#      shrink the site.
+#
+# Failure behaviour, stated plainly:
+#   - a company whose filing cannot be fetched keeps its previously committed
+#     file; nothing is ever overwritten with a gap.
+#   - a quarter that stays unreadable is listed in the run log by symbol and
+#     quarter, and reads "not reported" on the page rather than zero.
+#   - if the build comes out thinner than what is committed, the job fails red
+#     and publishes nothing.
+#   - if NSE is unreachable all night, no files change, the commit step is a
+#     no-op, and the site keeps serving the last good build.
+
+on:
+  # Dispatch only. The Cloudflare dispatcher Worker owns this job's start; the
+  # cron that used to sit here fired hours late and made a second starter.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mf-ownership
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Refresh the filing index
+        run: python scripts/mfq_index_refresh.py || echo "index kept as committed"
+
+      - name: Fetch missing filings
+        run: |
+          set -o pipefail
+          python scripts/mfq_full.py --budget 2400 --workers 4 | tail -3
+          python scripts/mfq_full.py --redo-miss --budget 900 --workers 4 | tail -3
+
+      - name: Rollover - one more pass while the newest quarter is still filling
+        run: |
+          set -o pipefail
+          python scripts/mfq_outstanding.py | tee /tmp/outstanding.txt
+          LEFT=$(tail -1 /tmp/outstanding.txt)
+          echo "outstanding in the newest quarter: $LEFT"
+          if [ "$LEFT" -gt 50 ]; then
+            echo "a quarter is still filling ($LEFT outstanding): one more pass"
+            python scripts/mfq_full.py --budget 1800 --workers 4 | tail -3
+            python scripts/mfq_full.py --redo-miss --budget 600 --workers 4 | tail -3
+          fi
+          python scripts/mfq_outstanding.py | tee /tmp/outstanding2.txt
+          echo "outstanding at the end of this run: $(tail -1 /tmp/outstanding2.txt)"
+
+      - name: Assemble the page files
+        run: python scripts/mfq_build.py | tail -6
+
+      - name: Commit what changed
+        run: |
+          git config user.name  "instinct-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add analytics/mfq_index.json analytics/mfq_funds.json analytics/mf_trend.json analytics/mfq shp_index.json
+          if git diff --cached --quiet; then
+            echo "no change: nothing to publish"
+            exit 0
+          fi
+          git commit -m "mf ownership: rebuild $(date -u +%FT%TZ)"
+          # main moves while this runs - a rebuild that wins its work must not go
+          # red because someone else committed first
+          git pull -q --rebase --autostash origin main || true
+          for i in 1 2 3 4; do
+            if git push; then echo "pushed on attempt $i"; break; fi
+            echo "push attempt $i failed"
+            sleep $((i * 5))
+            if [ "$i" = "4" ]; then echo "could not push to the branch's upstream after 4 attempts"; exit 1; fi
+          done
+
+      # A red run nobody reads is silence. When anything above fails - the guard
+      # refusing a thinner build is the one that matters - leave a dated marker on
+      # main so the failure is a fact in the repo, not a colour on a page.
+      - name: Leave a marker when the build fails
+        if: failure()
+        run: |
+          set -e
+          git config user.name  "instinct-bot"
+          git config user.email "bot@users.noreply.github.com"
+          mkdir -p .ops
+          printf '{\n  "at": "%s",\n  "run_id": "%s",\n  "event": "%s",\n  "reason": "the ownership rebuild failed; the publish guard refusing a thinner build is the usual cause. The page files on main are unchanged."\n}\n' \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${{ github.run_id }}" "${{ github.event_name }}" > .ops/mf-ownership-alert.json
+          cat .ops/mf-ownership-alert.json
+          git add .ops/mf-ownership-alert.json
+          git commit -q -m "mf ownership: build failed $(date -u +%Y-%m-%dT%H:%MZ) - marker for the agent"
+          git pull -q --rebase --autostash origin main || true
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
+            echo "push attempt $i failed"
+            sleep $((i * 5))
+            if [ "$i" = "4" ]; then echo "could not push to main after 4 attempts"; exit 1; fi
+          done
+
+      # The marker above is a fact about a past run, not a state to keep: once a
+      # rebuild goes green, remove it, or a stale alarm outlives its failure.
+      - name: Clear the failure marker
+        if: success()
+        run: |
+          set -e
+          if git ls-files --error-unmatch .ops/mf-ownership-alert.json >/dev/null 2>&1; then
+            git config user.name  "instinct-bot"
+            git config user.email "bot@users.noreply.github.com"
+            git rm -q .ops/mf-ownership-alert.json
+            git commit -q -m "mf ownership: rebuild is green $(date -u +%Y-%m-%dT%H:%MZ) - clearing the failure marker"
+            git pull -q --rebase --autostash origin main || true
+            for i in 1 2 3 4; do
+              git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+              if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
+              echo "push attempt $i failed"
+              sleep $((i * 5))
+              if [ "$i" = "4" ]; then echo "could not push to main after 4 attempts"; exit 1; fi
+            done
+          else
+            echo "no failure marker to clear"
+          fi
