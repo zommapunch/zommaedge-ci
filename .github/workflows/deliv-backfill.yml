@@ -48,6 +48,9 @@ jobs:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
         run: |
           export GITHUB_REPOSITORY=zommapunch/zommaedge
+          case "$(TZ=Asia/Kolkata date +%u)" in
+            6|7) echo "weekend ($(TZ=Asia/Kolkata date +%F)) - no session, nothing run"; exit 0 ;;
+          esac
           # The holiday guard the gex pusher already carries: ask NSE's own holiday
           # master rather than guessing from the chain, and write nothing on a day
           # it lists. An unreadable list is "unknown" and is treated as a normal
