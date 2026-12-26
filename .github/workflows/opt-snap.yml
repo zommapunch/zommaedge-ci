@@ -1,0 +1,93 @@
+name: Option chain snapshots
+
+# Publishes one per-strike snapshot of the four index option chains every five
+# minutes to the `term` branch, under opt/live/. Front expiry, ATM +-10 strikes,
+# last price, NSE's own published IV, OI and volume per leg.
+#
+# Two starts a session, each with its own deadline inside the script: GitHub
+# kills a job at 360 minutes, so one start cannot reach the close. The script
+# stops itself at --deadline-min, so the two windows meet and never depend on
+# the runner being killed.
+#
+# Safe to start twice: a slot is keyed by its own five-minute time and rewritten
+# whole, so two live runs write the same slot and the last write wins. Files are
+# written to a .tmp and os.replace'd into place, so a reader never sees half a
+# file. The concurrency group below means that in practice only one run is alive
+# at a time, so the two writers never meet in the first place.
+#
+# Dispatch only: the Cloudflare dispatcher owns the two starts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      deadline_min:
+        description: "Minutes this start loops for: 175 for the 09:10 start, 225 for the 12:05 start"
+        required: false
+        default: "175"
+
+permissions:
+  contents: write
+
+# The morning run's own deadline is 12:05 and the afternoon row fires at 12:05,
+# so a queued afternoon starts within seconds and keeps its whole window. A queue
+# is what stops two runs writing opt/live and pushing to the term branch at the
+# same time; it cannot cost the afternoon its window because the script stops at
+# 15:50 regardless of when it started.
+concurrency:
+  group: opt-snap
+  cancel-in-progress: false
+
+jobs:
+  snap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 260
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Snapshot the index chains every five minutes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "term-bot"
+          git config user.email "actions@users.noreply.github.com"
+          # the deadline is the caller's: 175 for the 09:10 start (to 12:05),
+          # 225 for the 12:05 start (to 15:50)
+          DEADLINE="${{ github.event.inputs.deadline_min }}"
+          if [ -z "$DEADLINE" ]; then DEADLINE=175; fi
+          git worktree remove --force /tmp/termwt 2>/dev/null || true
+          rm -rf /tmp/termwt
+          git fetch -q origin term || true
+          git worktree add -q -B term /tmp/termwt origin/term
+          # The recorder's exit code is the job's: 2 means nothing was written at
+          # all, 3 means some indices failed. Publish whatever landed first, then
+          # fail, so a silent no-op can never leave a green run behind.
+          set +e
+          python3 scripts/opt_snap.py --out /tmp/termwt --loop --deadline-min "$DEADLINE"
+          RC=$?
+          set -e
+          echo "recorder exit $RC"
+          cd /tmp/termwt
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git -c user.name="term-bot" -c user.email="actions@users.noreply.github.com" \
+              commit -q -m "Option chain snapshots $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            for i in 1 2 3 4 5; do
+              if git push -q origin HEAD:term; then echo "pushed"; break; fi
+              git fetch -q origin term || true
+              git rebase -q origin/term || git rebase --abort || true
+              sleep 4
+            done
+          fi
+          if [ "$RC" -ne 0 ]; then
+            echo "::error::opt_snap exited $RC - the recorder log above says why"
+            exit "$RC"
+          fi
