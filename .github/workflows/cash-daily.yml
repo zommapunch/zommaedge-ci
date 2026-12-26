@@ -1,0 +1,77 @@
+name: Cash universe daily bars
+
+# The cash branch is the whole NSE cash universe as daily bars: the terminal's
+# chart for every name that is not in F&O, and the search universe. It was driven
+# by hand until 21 Dec 2026 and then by nothing, so it sat two sessions behind
+# while every page reading it still looked healthy.
+#
+# The dispatcher owns scheduling; this file has no cron of its own any more. Dispatch by hand with mode=dry to
+# fetch and validate without publishing.
+
+# No cron: the dispatcher Worker's 18:50 row owns this start. On 24 Dec that row
+# published at 18:51:47 while the cron had been missing slots for days. workflow_dispatch
+# stays so a human can run it by hand, publish or dry.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "publish (default) or dry (fetch and validate, do not push)"
+        default: "publish"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cash-daily
+  cancel-in-progress: false
+
+jobs:
+  bars:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the universe into the cash branch's own tree
+        run: |
+          set -euo pipefail
+          git config user.name "cash-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin cash
+          rm -rf /tmp/cwt
+          git worktree add -q -B cash /tmp/cwt origin/cash
+          # the guard compares against this: a run may add symbols, never drop them
+          ls /tmp/cwt/cash/*.json 2>/dev/null \
+            | grep -v -e '/status\.json$' -e '/index\.json$' | wc -l > /tmp/before.txt || echo 0 > /tmp/before.txt
+          echo "branch holds $(cat /tmp/before.txt) symbol files before this run"
+          python3 scripts/cash_fetch.py --out /tmp/cwt --workers 6
+      - name: Refuse a partial universe
+        run: |
+          set -euo pipefail
+          python3 scripts/publish_guard.py cash --tree /tmp/cwt --before "$(cat /tmp/before.txt)"
+      - name: Publish as one append commit
+        if: ${{ inputs.mode != 'dry' }}
+        run: |
+          set -euo pipefail
+          cd /tmp/cwt
+          git add -A cash
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git commit -q -m "NSE cash universe daily bars $(TZ=Asia/Kolkata date +%F)"
+          # a plain push: never --force, so a bad tree can only fail, not truncate
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin cash || git rebase --abort 2>/dev/null || true
+            if git push -q origin cash; then echo "pushed on attempt $i"; break; fi
+            echo "push attempt $i failed"
+            sleep $((i * 5))
+            if [ "$i" = "4" ]; then echo "could not push to cash after 4 attempts"; exit 1; fi
+          done
