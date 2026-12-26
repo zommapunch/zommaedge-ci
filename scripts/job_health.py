@@ -117,9 +117,13 @@ ROWS = [
     ["zommaedge-ci", "flip-history.yml", "20:15", None, None, None],
     ["zommaedge-ci", "flip-history.yml", "20:45", None, None, None],
     # fund-daily: NSE posts a session's P/E file at about 09:25 IST the next morning, so the
-    # row runs 09:50 Mon-Sat and picks up the previous session's files. It moved there from
-    # 18:40 on 26 Dec for that reason.
-    ["zommaedge-ci", "fund-daily.yml", "09:50", None, None, [1, 2, 3, 4, 5, 6]],
+    # row runs 09:50 Mon-Fri and picks up the previous session's files. It moved there from
+    # 18:40 on 26 Dec for that reason. Not Saturday, and this list has to match the Worker's
+    # row: NSE publishes no Saturday P/E file (PE_191226 is 404 while the Sunday file
+    # PE_201226 exists and carries Friday's close), so a Saturday run finds nothing to read
+    # and exits 1. A Saturday in this list therefore asks for a start the Worker never makes,
+    # and every Monday check reports fund-daily missing for the Saturday before it.
+    ["zommaedge-ci", "fund-daily.yml", "09:50", None, None, [1, 2, 3, 4, 5]],
 ]
 
 REPOS = {"zommaedge-ci": "zommapunch/zommaedge-ci", "zommaedge": "zommapunch/zommaedge"}
