@@ -1,0 +1,82 @@
+name: MTF book, night retry
+
+# NSE publishes the Margin Trading Disclosure for session T on T+1, but the
+# clock moves: 22 Dec's file was on the archive by 19:45, 23 Dec's was not there
+# at 20:51 and only landed later. Two fixed slots therefore miss on a heavy
+# night, so this runs every 30 minutes from 19:15 IST and stops the night as
+# soon as the session it is waiting for is in the file.
+#
+# The run is cheap when there is nothing to do: it reads asof out of the deliv
+# branch's mtf.json and exits in seconds if that is already the session NSE
+# owes. Only a run that has something new to write touches the worktree.
+#
+# The last run is at 02:00 IST. If the file still is not there it writes the
+# session it holds plus a plain note saying NSE had not published by 02:00,
+# which is the one case that should read as a miss rather than a lag.
+
+on:
+  # Dispatch only. The Cloudflare dispatcher Worker owns this job's start; the
+  # cron that used to sit here fired hours late and made a second starter.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mtf-night
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check what the deliv branch already holds
+        id: state
+        run: |
+          mkdir -p /tmp/mwt
+          git fetch -q origin deliv || true
+          git show origin/deliv/mtf.json > /tmp/mwt/mtf.json 2>/dev/null || rm -f /tmp/mwt/mtf.json
+          python3 scripts/mtf_fetch.py --out /tmp/mwt --state >> "$GITHUB_OUTPUT"
+
+      - name: Extend the series when the session is there
+        if: steps.state.outputs.done != 'true'
+        run: |
+          git config user.name "mtf-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git worktree remove --force /tmp/mwt 2>/dev/null || true
+          rm -rf /tmp/mwt
+          git worktree add -q -B deliv /tmp/mwt origin/deliv
+          FLAG=""
+          if [ "${{ steps.state.outputs.stop }}" = "true" ]; then FLAG="--stop"; fi
+
+          python3 scripts/mtf_fetch.py --out /tmp/mwt --sessions 45 $FLAG
+          cd /tmp/mwt
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing new to write"
+          else
+            git commit -q -m "MTF book $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            for i in 1 2 3 4; do
+              git pull -q --rebase --autostash origin deliv || git rebase --abort 2>/dev/null || true
+              if git push -q origin deliv; then echo "pushed on attempt $i"; break; fi
+              echo "push attempt $i failed"
+              sleep $((i * 5))
+              if [ "$i" = "4" ]; then echo "could not push to deliv after 4 attempts"; exit 1; fi
+            done
+          fi
+
+      - name: Say it plainly when the night ends without the file
+        if: steps.state.outputs.done != 'true' && steps.state.outputs.stop == 'true'
+        run: |
+          echo "::warning title=MTF file missing::NSE had not published the MTF disclosure for ${{ steps.state.outputs.expected }} by 02:00 IST. The page carries the last session it holds and says so."
