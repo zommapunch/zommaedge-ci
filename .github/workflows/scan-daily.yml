@@ -53,4 +53,10 @@ jobs:
           git config user.email "agent@instinct.com"
           git add -A
           git commit -q -m "Zomma Scanner sheet $(date -u +%F)" || echo "nothing to publish"
-          git push origin scans
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin scans || git rebase --abort 2>/dev/null || true
+            if git push origin scans; then echo "pushed on attempt $i"; break; fi
+            echo "push attempt $i failed"
+            sleep $((i * 5))
+            if [ "$i" = "4" ]; then echo "could not push to scans after 4 attempts"; exit 1; fi
+          done
