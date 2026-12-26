@@ -61,5 +61,11 @@ jobs:
             echo "nothing new"
           else
             git commit -q -m "Delivery history backfill $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            git push -q origin deliv
+            for i in 1 2 3 4; do
+              git pull -q --rebase --autostash origin deliv || git rebase --abort 2>/dev/null || true
+              if git push -q origin deliv; then echo "pushed on attempt $i"; break; fi
+              echo "push attempt $i failed"
+              sleep $((i * 5))
+              if [ "$i" = "4" ]; then echo "could not push to deliv after 4 attempts"; exit 1; fi
+            done
           fi
