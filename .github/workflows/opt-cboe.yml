@@ -1,0 +1,75 @@
+name: SPX NDX DJX option settlement
+
+# One session per run: Cboe publishes a free, unauthenticated delayed-quote JSON
+# per index (cdn.cboe.com/api/global/delayed_quotes/options/_SPX.json and _NDX,
+# _DJX), 15 minutes delayed, carrying IV, open interest, volume and greeks per
+# contract. It holds the current chain only - there is no free history - so this
+# records the day it runs and nothing before it.
+#
+# The session date comes from the payload's own timestamp read in New York, never
+# from the wall clock, so a holiday cannot file yesterday's chain under today.
+# One fetch per ticker per run, spaced: this is a public feed.
+#
+# Dispatch only - the Cloudflare dispatcher owns the start.
+#
+# The script writes opt/SPX-<year>.json, opt/NDX-<year>.json and opt/DJX-<year>.json on the term branch, one row per
+# session, the same shape as the NSE archive. A re-run replaces its own session.
+# A day with no readable payload writes nothing at all, so the reader shows a gap.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: opt-cboe
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record the session
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "term-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git worktree remove --force /tmp/termwt 2>/dev/null || true
+          rm -rf /tmp/termwt
+          git fetch -q origin term || true
+          git worktree add -q -B term /tmp/termwt origin/term
+          set +e
+          python3 scripts/opt_cboe.py --out /tmp/termwt
+          RC=$?
+          set -e
+          echo "recorder exit $RC"
+          cd /tmp/termwt
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git -c user.name="term-bot" -c user.email="actions@users.noreply.github.com" \
+              commit -q -m "SPX NDX DJX option settlement $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            for i in 1 2 3 4 5; do
+              if git push -q origin HEAD:term; then echo "pushed"; break; fi
+              git fetch -q origin term || true
+              git rebase -q origin/term || git rebase --abort || true
+              sleep 4
+            done
+          fi
+          if [ "$RC" -ne 0 ]; then
+            echo "::error::opt_cboe exited $RC - no settlement file was recorded"
+            exit "$RC"
+          fi
