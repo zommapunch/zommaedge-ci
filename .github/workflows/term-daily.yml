@@ -52,5 +52,10 @@ jobs:
             echo "no change"
           else
             git commit -q -m "Terminal daily bars $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            git push -q -f origin term
+            for i in 1 2 3 4; do
+              if git push -q -f origin term; then echo "pushed on attempt $i"; break; fi
+              echo "push attempt $i failed"
+              sleep $((i * 5))
+              if [ "$i" = "4" ]; then echo "could not push to term after 4 attempts"; exit 1; fi
+            done
           fi
