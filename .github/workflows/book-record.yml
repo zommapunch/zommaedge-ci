@@ -40,4 +40,14 @@ jobs:
       - name: One snapshot every five minutes
         env:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
-        run: GITHUB_REPOSITORY=zommapunch/zommaedge python3 scripts/book_recorder.py --loop
+        run: |
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
+          # The holiday guard the gex pusher already carries: ask NSE's own holiday
+          # master rather than guessing from the chain, and write nothing on a day
+          # it lists. An unreadable list is "unknown" and is treated as a normal
+          # day, because a hiccup must not skip a real session.
+          SESSION=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from gex_push import nse_session; s, d = nse_session(); print(s if s != "holiday" else "holiday " + str(d))')
+          case "$SESSION" in
+            holiday*) echo "NSE holiday ($SESSION) - nothing run"; exit 0 ;;
+          esac
+          python3 scripts/book_recorder.py --loop
