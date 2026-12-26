@@ -65,4 +65,10 @@ jobs:
             exit 0
           fi
           git commit -q -m "Index constituents $(TZ=Asia/Kolkata date +%F)"
-          git push -q origin const
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin const || git rebase --abort 2>/dev/null || true
+            if git push -q origin const; then echo "pushed on attempt $i"; break; fi
+            echo "push attempt $i failed"
+            sleep $((i * 5))
+            if [ "$i" = "4" ]; then echo "could not push to const after 4 attempts"; exit 1; fi
+          done
