@@ -63,7 +63,7 @@ ROWS = [
     ["zommaedge", "deliv-daily.yml", "18:00", None, None, None],
     ["zommaedge", "deliv-daily.yml", "20:30", None, None, None],
     ["zommaedge", "cash-daily.yml", "18:50", None, None, None],
-    ["zommaedge", "const-daily.yml", "19:40", None, None, None],
+    ["zommaedge-ci", "const-daily.yml", "19:40", None, None, None],
     ["zommaedge-ci", "mcx-quote.yml", "09:00", 15, "23:55", None],
     ["zommaedge-ci", "mcx-quote.yml", "23:55", None, None, None],
     ["zommaedge-ci", "contrib-live.yml", "09:05", None, None, None],
