@@ -1,0 +1,89 @@
+name: IV calendar
+
+# ivcal/data.json on main: the event-IV calendar behind the IV page.
+# Ran only from the agent's 19:15 wake until now.
+#
+# A day input lets a manual run target a past session; without it the workflow
+# refuses to run on a weekend or an NSE holiday.
+
+# Migrated to zommaedge-ci on 28 Dec 2026, unchanged in what it runs: zommaedge cannot
+# start a job while its account is blocked, so this copy checks that repo out with ZO_TOKEN
+# and does the same work from a repo that can start. The schedule block is gone on purpose:
+# the times here were written as IST and GitHub reads them as UTC ("15 19" = 00:45 IST),
+# and a GitHub cron on this repo fires about three times a day at random minutes. The
+# dispatcher Worker's DUE rows own the slots: scan-iv 16:05 and 20:35, ivcal 19:15,
+# straddle 20:30, record 20:45 IST.
+
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "session date YYYY-MM-DD (leave empty for today, guarded)"
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ivcal
+  cancel-in-progress: false
+
+jobs:
+  calendar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Is this a session day
+        id: guard
+        run: |
+          set -euo pipefail
+          if [ -n "${{ github.event.inputs.day }}" ]; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          case "$(TZ=Asia/Kolkata date +%u)" in
+            6|7) echo "run=no" >> "$GITHUB_OUTPUT"; echo "weekend - nothing run"; exit 0 ;;
+          esac
+          SESSION=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from gex_push import nse_session; s, d = nse_session(); print(s if s != "holiday" else "holiday " + str(d))')
+          case "$SESSION" in
+            holiday*) echo "run=no" >> "$GITHUB_OUTPUT"; echo "NSE holiday ($SESSION) - nothing run"; exit 0 ;;
+          esac
+          echo "run=yes" >> "$GITHUB_OUTPUT"
+
+      - name: Build the calendar
+        if: steps.guard.outputs.run == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          DAY="${{ github.event.inputs.day }}"
+          if [ -n "$DAY" ]; then
+            python3 scripts/ivcal_build.py --out ivcal --sessions 26 --end "$DAY"
+          else
+            python3 scripts/ivcal_build.py --out ivcal --sessions 26
+          fi
+
+      - name: Commit and push when it changed
+        if: steps.guard.outputs.run == 'yes'
+        run: |
+          set -euo pipefail
+          git config user.name "iv-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add ivcal/data.json
+          if git diff --cached --quiet; then echo "ivcal unchanged"; exit 0; fi
+          git commit -q -m "IV calendar: rebuild $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
+            echo "push attempt $i failed"; sleep $((i * 5))
+            if [ "$i" = "4" ]; then echo "could not push ivcal/data.json after 4 attempts"; exit 1; fi
+          done
