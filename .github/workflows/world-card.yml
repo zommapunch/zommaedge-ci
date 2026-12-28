@@ -17,6 +17,9 @@ on:
       dry:
         description: "dry (draw and print what would go, send nothing)"
         default: "no"
+      test:
+        description: "test (append TEST to the caption so he cannot read it as the day's card)"
+        default: "no"
 
 permissions:
   contents: read
@@ -54,6 +57,7 @@ jobs:
           set -euo pipefail
           DATE=$(TZ=Asia/Kolkata date +%F)
           CAP="World & Crypto · $(TZ=Asia/Kolkata date '+%d %b') · delayed"
+          if [ "${{ github.event.inputs.test }}" = "yes" ]; then CAP="$CAP · TEST"; fi
           DRY=""
           if [ "${{ github.event.inputs.dry }}" = "yes" ]; then DRY="--dry"; fi
           python3 scripts/scan_sheet_send.py \
