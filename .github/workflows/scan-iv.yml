@@ -1,0 +1,109 @@
+name: Scan lists IV
+
+# The IV and OI-change sections of scans/lists.json - the scanner page's list
+# columns. scan-daily.yml publishes the sheet and its own lists at 16:00; these
+# two sections are added afterwards, at 16:05 and again at 20:35 once the day's
+# bhavcopy is on NSE.
+#
+# The stale-IV strip between the fetch and the push used to live only in the
+# agent's sandbox; it is scripts/strip_stale_iv.py in this repo now, so this
+# workflow depends on nothing outside the repo.
+#
+# A day input lets a manual run target a past session; without it the workflow
+# refuses to run on a weekend or an NSE holiday rather than stamping a session
+# that never happened.
+
+# Migrated to zommaedge-ci on 28 Dec 2026, unchanged in what it runs: zommaedge cannot
+# start a job while its account is blocked, so this copy checks that repo out with ZO_TOKEN
+# and does the same work from a repo that can start. The schedule block is gone on purpose:
+# the times here were written as IST and GitHub reads them as UTC ("15 19" = 00:45 IST),
+# and a GitHub cron on this repo fires about three times a day at random minutes. The
+# dispatcher Worker's DUE rows own the slots: scan-iv 16:05 and 20:35, ivcal 19:15,
+# straddle 20:30, record 20:45 IST.
+
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: "session date YYYY-MM-DD (leave empty for today, guarded)"
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan-iv
+  cancel-in-progress: false
+
+jobs:
+  lists:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Is this a session day
+        id: guard
+        run: |
+          set -euo pipefail
+          if [ -n "${{ github.event.inputs.day }}" ]; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+            echo "explicit day ${{ github.event.inputs.day }} - guard not applied"
+            exit 0
+          fi
+          case "$(TZ=Asia/Kolkata date +%u)" in
+            6|7) echo "run=no" >> "$GITHUB_OUTPUT"; echo "weekend ($(TZ=Asia/Kolkata date +%F)) - no session, nothing run"; exit 0 ;;
+          esac
+          SESSION=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from gex_push import nse_session; s, d = nse_session(); print(s if s != "holiday" else "holiday " + str(d))')
+          case "$SESSION" in
+            holiday*) echo "run=no" >> "$GITHUB_OUTPUT"; echo "NSE holiday ($SESSION) - nothing run"; exit 0 ;;
+          esac
+          echo "run=yes" >> "$GITHUB_OUTPUT"
+
+      # READ THIS BEFORE "FIXING" A 16:05 RUN THAT EMPTIED THE IV SECTIONS.
+      # At 16:05 the day's F&O bhavcopy is normally not published yet, so this
+      # step deliberately STRIPS the IV and OI-change sections out of
+      # scans/lists.json rather than leaving yesterday's numbers under today's
+      # date. The 20:35 run fills them. A 16:05 run that removes sections is the
+      # design, not a failure, and the file it writes is the correct state for
+      # that hour.
+      - name: Fill the sections, or strip them when the bhavcopy is not out yet
+        if: steps.guard.outputs.run == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          DAY="${{ github.event.inputs.day }}"
+          [ -n "$DAY" ] || DAY="$(TZ=Asia/Kolkata date +%F)"
+          D="${DAY//-/}"
+          if python3 scripts/iv_oi_fetch.py --out /tmp --day "$D"; then
+            echo "bhavcopy for $D is available; filling the IV sections"
+            python3 scripts/scan_lists_iv.py --lists scans/lists.json --date "$DAY"
+          else
+            echo "bhavcopy for $D not published yet; stripping the IV/OI sections"
+            python3 scripts/strip_stale_iv.py scans/lists.json
+          fi
+
+      - name: Commit and push when it changed
+        if: steps.guard.outputs.run == 'yes'
+        run: |
+          set -euo pipefail
+          git config user.name "scan-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add scans/lists.json
+          if git diff --cached --quiet; then echo "lists.json unchanged"; exit 0; fi
+          git commit -q -m "Scan lists: IV and OI-change sections for $(TZ=Asia/Kolkata date +%F)"
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
+            echo "push attempt $i failed"; sleep $((i * 5))
+            if [ "$i" = "4" ]; then echo "could not push lists.json after 4 attempts"; exit 1; fi
+          done
