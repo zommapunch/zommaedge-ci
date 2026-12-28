@@ -45,13 +45,21 @@ jobs:
       # settled set itself: without this the run dies at the commit with
       # "Author identity unknown" after doing all the work. Every other workflow
       # on this repo sets one before its commit step.
+      # --global, not --local: alerts_runner.py commits in its own push worktree
+      # ($RUNNER_TEMP/alerts-push), not in this checkout, so a repo-local identity
+      # never reaches it - the first attempt at this fix failed exactly that way,
+      # with "empty ident name". The env vars below cover any child process too.
       - name: Give git an identity for the commit
         run: |
-          git config user.name "alerts-bot"
-          git config user.email "actions@users.noreply.github.com"
+          git config --global user.name "alerts-bot"
+          git config --global user.email "actions@users.noreply.github.com"
       - name: Evaluate the last 20 sessions on the settled files
         env:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+          GIT_AUTHOR_NAME: alerts-bot
+          GIT_AUTHOR_EMAIL: actions@users.noreply.github.com
+          GIT_COMMITTER_NAME: alerts-bot
+          GIT_COMMITTER_EMAIL: actions@users.noreply.github.com
         run: |
           python3 scripts/alerts_runner.py \
             --repo "$GITHUB_WORKSPACE" \
