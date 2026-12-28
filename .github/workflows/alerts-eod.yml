@@ -1,0 +1,52 @@
+name: Alerts end-of-day pass
+
+# The settled view of the alerts engine: the last 20 sessions evaluated on the
+# published data, appended to shadow-eod-<day>.jsonl on the alerts branch. The
+# live pass (woken every five minutes through the session) logs what the engine
+# saw in the moment; this logs what the settled files say afterwards. They are
+# different rules on different inputs - iv_eod_shift, iv_extreme, oi_pcr_shift
+# and the three oi_stock_* rules here, against oi_strike_build,
+# oi_strike_unwind, iv_crushing and iv_expanding there - so the two logs are
+# never meant to hold the same rows.
+#
+# Nothing in either repo started this job before 28 Dec 2026: the settled set
+# was written by hand, and on the days nobody ran it there was no settled set.
+#
+# Started by the Cloudflare dispatcher Worker, not by a cron here.
+
+on:
+  # Dispatch only. The Worker owns every scheduled start on this repo; a cron
+  # here would be a second starter, not a backup.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alerts-eod
+  cancel-in-progress: false
+
+jobs:
+  eod:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Evaluate the last 20 sessions on the settled files
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          python3 scripts/alerts_runner.py \
+            --repo "$GITHUB_WORKSPACE" \
+            --state "$RUNNER_TEMP/alerts-state" \
+            --work "$RUNNER_TEMP/alerts-push" \
+            --eod --sessions 20
