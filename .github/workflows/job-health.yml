@@ -68,7 +68,7 @@ jobs:
             # The dedupe file remembers the last alarm sent, so the same one is not
             # repeated inside the hour however many times this job runs.
             python3 scripts/job_health.py --dedupe-file .ops/job-health-last.json \
-              ${ASSUME_MISSING:+--assume-missing "$ASSUME_MISSING"}
+              ${ASSUME_MISSING:+--assume-missing="$ASSUME_MISSING"}
           fi
 
       - name: Remember the alarm that was sent
