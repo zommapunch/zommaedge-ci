@@ -41,6 +41,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # A runner has no git identity of its own, and alerts_runner.py commits the
+      # settled set itself: without this the run dies at the commit with
+      # "Author identity unknown" after doing all the work. Every other workflow
+      # on this repo sets one before its commit step.
+      - name: Give git an identity for the commit
+        run: |
+          git config user.name "alerts-bot"
+          git config user.email "actions@users.noreply.github.com"
       - name: Evaluate the last 20 sessions on the settled files
         env:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
