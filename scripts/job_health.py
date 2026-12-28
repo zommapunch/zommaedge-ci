@@ -56,6 +56,7 @@ ROWS = [
     ["zommaedge-ci", "scan-data.yml", "18:15", None, None, None],
     ["zommaedge-ci", "scan-data.yml", "21:00", None, None, None],
     ["zommaedge-ci", "scan-alerts.yml", "19:15", None, None, None],
+    ["zommaedge-ci", "alerts-eod.yml", "19:20", None, None, None],
     ["zommaedge-ci", "scan-alerts.yml", "21:20", None, None, None],
     ["zommaedge-ci", "oi-chain.yml", "16:20", None, None, None],
     ["zommaedge-ci", "oi-chain.yml", "19:30", None, None, None],
@@ -411,7 +412,25 @@ def main():
                     help="send one labelled test line to Telegram, print the response body, send nothing else")
     ap.add_argument("--liveness-only", action="store_true",
                     help="skip the run-level half and only ask whether the branches are moving")
+    ap.add_argument("--assume-missing", action="append", default=[],
+                    metavar="WF@HH:MM",
+                    help="pretend this expected start never happened, to prove the alarm "
+                         "without touching the Worker's table (test only)")
+    ap.add_argument("--dedupe-file", default="",
+                    help="remember the last alarm sent here, so the same one is not repeated "
+                         "inside --dedupe-minutes")
+    ap.add_argument("--dedupe-minutes", type=int, default=60,
+                    help="how long the same alarm stays quiet (default 60)")
     a = ap.parse_args()
+
+    # A forced miss for proving the alarm end to end: the row is appended to the
+    # schedule, so it goes through the same path as a real missing start.
+    for spec in a.assume_missing:
+        wf, _, hhmm = spec.partition("@")
+        if not wf or not hhmm:
+            print(f"--assume-missing wants WF@HH:MM, got {spec!r}", file=sys.stderr)
+            return 2
+        ROWS.append(["zommaedge-ci", wf, hhmm, None, None, None])
 
     if a.probe_telegram:            # before any checking: is the alarm reachable at all?
         return telegram_probe()
@@ -588,17 +607,45 @@ def main():
     # Only shout when something is actually missing: a daily "all ok" is noise the
     # user learns to ignore, and then the one that matters goes unread.
     token = os.environ.get("TELEGRAM_TOKEN", "")
-    if (by_wf or stalled or blind or cal_warn) and token and not a.no_telegram:
+    alarm = bool(by_wf or stalled or blind or cal_warn)
+    # The same alarm inside the dedupe window is not news: a dead Worker would
+    # otherwise send one of these every half hour until someone reads it.
+    fingerprint = json.dumps({
+        "missing": sorted(f"{m['repo']}/{m['workflow']}@{m['slot']}" if isinstance(m, dict) else str(m)
+                          for m in missing),
+        "stalled": sorted(str(s.get("branch") if isinstance(s, dict) else s) for s in stalled),
+        "blind": sorted(str(b.get("branch") if isinstance(b, dict) else b) for b in blind),
+        "calendar": sorted(str(c) for c in cal_warn),
+    }, sort_keys=True)
+    repeated = False
+    if alarm and a.dedupe_file:
+        try:
+            with open(a.dedupe_file, encoding="utf-8") as fh:
+                last = json.load(fh)
+            if last.get("fingerprint") == fingerprint:
+                age_min = (now - dt.datetime.fromisoformat(last["at"])).total_seconds() / 60.0
+                if age_min < a.dedupe_minutes:
+                    repeated = True
+                    print(f"same alarm {age_min:.0f} min ago: not repeated "
+                          f"(quiet for {a.dedupe_minutes} min)")
+        except Exception:
+            pass          # no state yet, or unreadable: send, it is the safe direction
+
+    if alarm and token and not a.no_telegram and not repeated:
         body = urllib.parse.urlencode({"chat_id": TELEGRAM_CHAT, "text": text,
                                        "disable_web_page_preview": "true"}).encode()
         try:
             urllib.request.urlopen(
                 urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=body),
                 timeout=30)
+            if a.dedupe_file:
+                os.makedirs(os.path.dirname(a.dedupe_file) or ".", exist_ok=True)
+                with open(a.dedupe_file, "w", encoding="utf-8") as fh:
+                    json.dump({"fingerprint": fingerprint, "at": now.isoformat()}, fh)
         except Exception as e:
             print(f"telegram send failed: {e}", file=sys.stderr)
 
-    return 1 if (by_wf or stalled or blind or cal_warn) else 0
+    return 1 if alarm else 0
 
 
 def crash(exc):
