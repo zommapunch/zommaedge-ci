@@ -1,15 +1,36 @@
 name: Zomma Scanner sheet
 
 # Draws the daily A4 sheet - his three Chartink scans, priced from today's
-# bars - and publishes it to the `scans` branch as YYYY-MM-DD.png plus
-# latest.png. Runs at 16:00 IST, just after the close, so the sheet he opens
-# in the evening is the day's.
+# bars - publishes it to the `scans` branch as YYYY-MM-DD.png plus latest.png,
+# and carries it to his blunt bot at the four times he asked for: 04:00, 08:00,
+# 16:00 and 20:00 IST ("photo 4 & 8 am pm pr blunt wali bot pe bhej", 21 Dec;
+# "teeno ki ek a4 size image mein bhej", "usme date daal aur roz image daal
+# github pr").
+#
+# Starts:
+#   - 16:00 is the Cloudflare dispatcher Worker's row, as before. By then
+#     scan/data.json carries the session, so that start draws and sends.
+#   - The three crons here cover the slots the dispatcher does not own. 04:00
+#     and 08:00 send the newest published sheet without redrawing - before the
+#     open there is no new session to draw. 20:00 redraws, so the IV and OI
+#     sections have the evening bhavcopy behind them, then sends.
+#
+# Two guards, both of which this job needs:
+#   - a weekend or an NSE holiday runs nothing. On 25 Dec a run drew 24 Dec
+#     prices under a 25 Dec header and the file had to be removed by hand.
+#   - the send is once per slot per session (scan/sheet_sent.json), so a second
+#     start in the same hour cannot send him the same sheet twice.
 
 on:
-  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
-  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
-  # second starter, not a backup.
+  schedule:
+    - cron: "30 22 * * 0-4"   # 04:00 IST, Mon-Fri
+    - cron: "30 2 * * 1-5"    # 08:00 IST, Mon-Fri
+    - cron: "30 14 * * 1-5"   # 20:00 IST, Mon-Fri
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto (draw at 16:00/20:00, send at 04:00/08:00), draw, send, dry"
+        default: "auto"
 
 permissions:
   contents: write
@@ -23,40 +44,153 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_REPOSITORY: zommapunch/zommaedge
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           repository: zommapunch/zommaedge
           token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Dependencies
         run: pip install --quiet pillow matplotlib
-      - name: Draw the sheet
+
+      - name: Which slot is this, and is anything due
+        id: slot
         run: |
-          export GITHUB_REPOSITORY=zommapunch/zommaedge
-          python3 scripts/scan_sheet.py --out /tmp/scans --date "$(TZ=Asia/Kolkata date +%F)"
-      - name: Publish to the scans branch
+          set -euo pipefail
+          MODE="${{ github.event.inputs.mode }}"
+          [ -n "$MODE" ] || MODE=auto
+
+          # The nearest of the four times he asked for. A dispatcher start and a
+          # manual run arrive with no slot input, so the clock decides; every
+          # cron here sits on a slot.
+          NOW=$(( 10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M) ))
+          SLOT=""; BEST=99999
+          for PAIR in 240:0400 480:0800 960:1600 1200:2000; do
+            M="${PAIR%%:*}"; S="${PAIR##*:}"
+            D=$(( NOW - M )); [ "$D" -lt 0 ] && D=$(( -D ))
+            if [ "$D" -lt "$BEST" ]; then BEST="$D"; SLOT="$S"; fi
+          done
+          echo "slot=$SLOT" >> "$GITHUB_OUTPUT"
+
+          DRAW=no
+          case "$MODE" in
+            draw) DRAW=yes ;;
+            send) DRAW=no ;;
+            dry)  DRAW=yes ;;
+            *)    case "$SLOT" in 1600|2000) DRAW=yes ;; *) DRAW=no ;; esac ;;
+          esac
+          echo "draw=$DRAW" >> "$GITHUB_OUTPUT"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+
+          RUN=yes
+          if [ "$MODE" != "dry" ]; then
+            case "$(TZ=Asia/Kolkata date +%u)" in
+              6|7) RUN=no; echo "weekend ($(TZ=Asia/Kolkata date +%F)) - nothing run" ;;
+            esac
+            if [ "$RUN" = "yes" ]; then
+              SESSION=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from gex_push import nse_session; s, d = nse_session(); print(s if s != "holiday" else "holiday " + str(d))')
+              case "$SESSION" in
+                holiday*) RUN=no; echo "NSE holiday ($SESSION) - nothing run" ;;
+              esac
+            fi
+          fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+
+      - name: Draw the sheet
+        if: steps.slot.outputs.run == 'yes' && steps.slot.outputs.draw == 'yes'
+        run: |
+          set -uo pipefail
+          # A refusal here is a correct answer, not a crash: scan_sheet.py will
+          # not stamp today's date on a session the scan data has not built yet,
+          # so the send below falls back to the newest published sheet.
+          if python3 scripts/scan_sheet.py --out /tmp/scans --date "$(TZ=Asia/Kolkata date +%F)"; then
+            echo "drew the $(TZ=Asia/Kolkata date +%F) sheet"
+          else
+            echo "no sheet drawn - the scan data is not on today's session yet"
+          fi
+
+      - name: Publish to the scans branch, keeping the last 120 sessions
+        if: steps.slot.outputs.run == 'yes' && steps.slot.outputs.draw == 'yes'
         env:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
         run: |
-          export GITHUB_REPOSITORY=zommapunch/zommaedge
           set -e
+          set +x
+          if [ ! -f /tmp/scans/index.json ]; then
+            echo "no sheet drawn in this run - nothing to publish"
+            exit 0
+          fi
+          KEEP=120
           cd /tmp && rm -rf pub && mkdir pub && cd pub
           git init -q
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if git fetch -q origin scans; then git checkout -q -B scans origin/scans; else git checkout -q --orphan scans; fi
           cp /tmp/scans/*.png /tmp/scans/index.json .
+          # the WebP twin is written beside every PNG, but its writer swallows a
+          # failure, so a missing one must not kill the publish
+          for w in /tmp/scans/*.webp; do [ -e "$w" ] && cp "$w" .; done
+          # One sheet a session, and the branch is an archive he scrolls, so the
+          # dated PNGs rotate: the newest KEEP stay, the rest are removed with
+          # their WebP twin. latest.png/latest.webp/index.json always stay.
+          ls -1 [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].png 2>/dev/null | sort -r | tail -n +$((KEEP + 1)) > /tmp/old.txt || true
+          while read -r f; do
+            [ -n "$f" ] || continue
+            git rm -q --ignore-unmatch "$f" "${f%.png}.webp"
+            echo "rotated out $f"
+          done < /tmp/old.txt
           git config user.name "Instinct Agent"
           git config user.email "agent@instinct.com"
           git add -A
           git commit -q -m "Zomma Scanner sheet $(date -u +%F)" || echo "nothing to publish"
+          git push origin scans
+
+      - name: Send the sheet to his Telegram
+        if: steps.slot.outputs.run == 'yes'
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+          # the Instinct bot's token, already a working secret on this repo. The
+          # sheet went to bluntbababot in his 21 Dec words; main moved it here on
+          # 27 Dec under his "krle sab tere hisab se", because blunt has had
+          # nothing since 8 Dec. Back to blunt = add that secret, change this line.
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: |
+          set -euo pipefail
+          DATE=""; FILE=""
+          if [ -f /tmp/scans/index.json ]; then
+            DATE=$(python3 -c "import json;print(json.load(open('/tmp/scans/index.json'))['date'])")
+            FILE="/tmp/scans/${DATE}.png"
+          fi
+          if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+            # No draw in this run (04:00 and 08:00, or a draw that refused): send
+            # the newest sheet that is published.
+            mkdir -p /tmp/prev
+            curl -sf -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github.raw" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/index.json?ref=scans" -o /tmp/prev/index.json
+            DATE=$(python3 -c "import json;print(json.load(open('/tmp/prev/index.json'))['date'])")
+            curl -sf -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github.raw" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/${DATE}.png?ref=scans" -o "/tmp/prev/${DATE}.png"
+            FILE="/tmp/prev/${DATE}.png"
+          fi
+          DRY=""
+          if [ "${{ steps.slot.outputs.mode }}" = "dry" ]; then DRY="--dry"; fi
+          python3 scripts/scan_sheet_send.py --file "$FILE" --date "$DATE" \
+            --slot "${{ steps.slot.outputs.slot }}" $DRY
+
+      - name: Keep the record of what each slot has sent
+        if: steps.slot.outputs.run == 'yes' && steps.slot.outputs.mode != 'dry'
+        run: |
+          set -euo pipefail
+          if [ ! -f scan/sheet_sent.json ]; then echo "no sent record written in this run"; exit 0; fi
+          git add scan/sheet_sent.json
+          if git diff --cached --quiet; then echo "no change in the sent record"; exit 0; fi
+          git commit -q -m "Scan sheet sent: $(TZ=Asia/Kolkata date +%F)"
           for i in 1 2 3 4; do
-            git pull -q --rebase --autostash origin scans || git rebase --abort 2>/dev/null || true
-            if git push origin scans; then echo "pushed on attempt $i"; break; fi
-            echo "push attempt $i failed"
-            sleep $((i * 5))
-            if [ "$i" = "4" ]; then echo "could not push to scans after 4 attempts"; exit 1; fi
+            git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; exit 0; fi
+            echo "push attempt $i failed"; sleep $((i * 5))
           done
+          echo "could not push scan/sheet_sent.json after 4 attempts"; exit 1
