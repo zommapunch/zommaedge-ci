@@ -158,6 +158,7 @@ LIVENESS = [
     ["zommaedge", "term",    "09:10", "15:47", 30, "term-intraday"],
     ["zommaedge", "contrib", "09:05", "15:40", 10, "contrib-live"],
     ["zommaedge", "mcx",     "09:00", "23:55", 40, "mcx-quote"],
+    ["zommaedge", "tape",    "09:05", "15:47", 20, "tape-recorder"],
 ]
 
 
@@ -520,14 +521,21 @@ def main():
                 if slot > now or slot < DEPLOYED_AT:
                     continue
                 hit = None
+                # A still-running loop only counts as the row's intent in place when
+                # the row is meant to cover the close. Tape's 09:05 run has a
+                # 330-minute cap and ends around 14:35, so it used to silence the
+                # 12:50 slot while never reaching the close - and the check printed
+                # all-clear. Rows that do cover the close keep the old behaviour.
+                covers_close = bool(row[7]) if len(row) > 7 else False
                 for r in runs:
                     if slot <= r["created"] <= slot + tol:
                         hit = r
                         break
-                    # A loop still running at the slot is the row's intent already in
-                    # place: the Worker's guard skips its own row then.
-                    if r["created"] < slot and (r["conclusion"] is None or r["updated"] > slot):
+                    if (covers_close and r["created"] < slot
+                            and (r["conclusion"] is None or r["updated"] > slot)):
                         hit = r
+                        print(f"{slot.strftime('%H:%M')} satisfied by the "
+                              f"{r['created'].astimezone(IST).strftime('%H:%M')} run still in progress")
                         break
                 if hit is None:
                     missing.append({"repo": repo_key, "workflow": wf,
