@@ -4,14 +4,21 @@ name: Green / red streaks
 # delivery series we already publish on the deliv branch (d/<SYMBOL>.json) so
 # this job never touches the NSE archive that throttles datacenter requests.
 # Publishes streaks.json twice from one computation: at the root of the deliv
-# branch (what the bot reads), and under deliv/ on main so
-# https://zommapunch.github.io/zommaedge/deliv/streaks.json resolves.
-# Runs after the 16:00 sheet, with a second try at 19:45.
+# branch (what the bot reads), and under deliv/ on main, which the site serves
+# as deliv/streaks.json. The site is https://zommaedge.pages.dev; the old
+# zommapunch.github.io address is dead since the repo went private.
+# Runs after the 16:00 sheet, with a second try at 20:30. The 19:45 second try was
+# too early: NSE published the 24 Dec F&O bhavcopy at 19:52 that day, and the delivery
+# series this reads is built by deliv-daily's 20:30 pass. Late costs nothing; early
+# leaves the page a session behind.
+#
+# Migrated to zommaedge-ci on 28 Dec 2026, unchanged in what it runs: zommaedge
+# cannot start a job while its account is blocked, so this copy checks that repo
+# out with ZO_TOKEN and does the same work from a repo that can start.
 
 on:
-  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
-  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
-  # second starter, not a backup.
+  # Dispatch only. The Cloudflare dispatcher Worker owns this job's start; the
+  # cron that used to sit here fired hours late and made a second starter.
   workflow_dispatch:
 
 permissions:
@@ -24,8 +31,6 @@ concurrency:
 jobs:
   streaks:
     runs-on: ubuntu-latest
-    env:
-      GITHUB_REPOSITORY: zommapunch/zommaedge
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -38,12 +43,11 @@ jobs:
           python-version: '3.12'
       - name: Compute once, then publish to both branches
         run: |
-          export GITHUB_REPOSITORY=zommapunch/zommaedge
           set -e
           git config user.name "streak-bot"
           git config user.email "actions@users.noreply.github.com"
 
-          git fetch -q origin deliv
+          git fetch -q origin '+deliv:refs/remotes/origin/deliv'
           git worktree remove --force /tmp/dwt 2>/dev/null || true
           rm -rf /tmp/dwt
           git worktree add -q -B deliv /tmp/dwt origin/deliv
@@ -59,13 +63,7 @@ jobs:
             echo "branch copy unchanged"
           else
             git commit -q -m "Streaks $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            for i in 1 2 3 4; do
-              git pull -q --rebase --autostash origin deliv || git rebase --abort 2>/dev/null || true
-              if git push -q origin deliv; then echo "pushed on attempt $i"; break; fi
-              echo "push attempt $i failed"
-              sleep $((i * 5))
-              if [ "$i" = "4" ]; then echo "could not push to deliv after 4 attempts"; exit 1; fi
-            done
+            git push -q origin deliv
           fi
 
           # 2) the site copy under deliv/ on main
@@ -79,11 +77,5 @@ jobs:
           else
             git commit -q -m "Streaks $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             git pull -q --rebase --autostash origin main
-            for i in 1 2 3 4; do
-              git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
-              if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
-              echo "push attempt $i failed"
-              sleep $((i * 5))
-              if [ "$i" = "4" ]; then echo "could not push to main after 4 attempts"; exit 1; fi
-            done
+            git push -q origin HEAD:main
           fi
