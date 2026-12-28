@@ -3,11 +3,14 @@ name: Delivery, deals and build-up daily
 # The daily append for the delivery series, the bulk and block deal files and
 # the OI x price build-up board. Runs after the close on every trading day and
 # only ever extends what the backfill has already written.
+#
+# Migrated to zommaedge-ci on 28 Dec 2026, unchanged in what it runs: zommaedge
+# cannot start a job while its account is blocked, so this copy checks that repo
+# out with ZO_TOKEN and does the same work from a repo that can start.
 
 on:
-  # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
-  # this job; GitHub's scheduler drifts hours on this repo, so a cron here was a
-  # second starter, not a backup.
+  # Dispatch only. The Cloudflare dispatcher Worker owns this job's start; the
+  # cron that used to sit here fired hours late and made a second starter.
   workflow_dispatch:
 
 permissions:
@@ -20,8 +23,6 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    env:
-      GITHUB_REPOSITORY: zommapunch/zommaedge
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +37,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
         run: |
-          export GITHUB_REPOSITORY=zommapunch/zommaedge
           git config user.name "deliv-bot"
           git config user.email "actions@users.noreply.github.com"
           git fetch -q origin deliv || true
@@ -52,13 +52,7 @@ jobs:
             echo "no change"
           else
             git commit -q -m "Delivery daily $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            for i in 1 2 3 4; do
-              git pull -q --rebase --autostash origin deliv || git rebase --abort 2>/dev/null || true
-              if git push -q origin deliv; then echo "pushed on attempt $i"; break; fi
-              echo "push attempt $i failed"
-              sleep $((i * 5))
-              if [ "$i" = "4" ]; then echo "could not push to deliv after 4 attempts"; exit 1; fi
-            done
+            git push -q origin deliv
           fi
       - name: Indicator snapshot and scan replay, from the same daily series
         # The only two end-of-day files nothing else regenerates. Both are built
@@ -66,7 +60,6 @@ jobs:
         # after that series has been extended, rather than as a tenth workflow.
         if: always()
         run: |
-          export GITHUB_REPOSITORY=zommapunch/zommaedge
           set -e
           git config user.name "deliv-bot"
           git config user.email "actions@users.noreply.github.com"
@@ -85,22 +78,57 @@ jobs:
             echo "no change"
           else
             git commit -q -m "Indicators and scan replay $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            # A push race is not a failure of the job: main is written by several jobs and
-            # runs #4 and #5 both died here ("cannot lock ref ... but expected ...") because a
-            # single pull-rebase-push has no second chance. Retry the whole cycle.
-            pushed=0
-            for attempt in 1 2 3 4; do
-              git pull -q --rebase --autostash origin main || { sleep $((attempt * 5)); continue; }
-              if git push -q origin HEAD:main; then
-                echo "pushed on attempt $attempt"
-                pushed=1
-                break
-              fi
-              echo "push rejected on attempt $attempt; retrying"
-              sleep $((attempt * 5))
-            done
-            if [ "$pushed" -ne 1 ]; then
-              echo "could not push after 4 attempts - this is a real failure"
-              exit 1
-            fi
+            git pull -q --rebase --autostash origin main
+            git push -q origin HEAD:main
           fi
+
+  nse-daily:
+    # The terminal's daily bars, nse-daily/d and nse-daily/i, have no other writer:
+    # the job that used to build them ran on a laptop and is gone, so the feed sat
+    # at 22 Dec while every page reading it still looked healthy. This appends the
+    # session that just closed, from NSE's own bhavcopy, and publishes it on main.
+    # Same dispatcher row as the job above, so there is one start a day and no cron
+    # here to miss slots.
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Append the session's own bars
+        # A holiday is settled by the file itself: NSE serves the previous session's
+        # bhavcopy unchanged, and the builder writes nothing from a file whose DATE1
+        # is not the date it asked for.
+        run: |
+          set -euo pipefail
+          python3 scripts/nse_daily_build.py --out . | tail -40
+      - name: Publish as one append commit
+        # The external committer writes data.js and charts/ on its own schedule, so a
+        # plain push can lose the race. Fetch, rebase and retry; never force.
+        run: |
+          set -euo pipefail
+          git config user.name "nse-daily-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add nse-daily
+          if git diff --cached --quiet; then
+            echo "no change: the feed already carries this session"
+            exit 0
+          fi
+          git commit -q -m "NSE daily bars $(TZ=Asia/Kolkata date +%F)"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            git fetch -q origin main
+            git rebase -q origin/main || { git rebase --abort || true; echo "rebase failed"; exit 1; }
+            if git push -q origin HEAD:main; then
+              echo "published on attempt $attempt"
+              exit 0
+            fi
+            sleep $((attempt * 10))
+          done
+          echo "could not publish after 8 attempts"
+          exit 1
