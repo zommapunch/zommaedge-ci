@@ -21,7 +21,10 @@ on:
     # 04:00-10:30 UTC = 09:30-16:00 IST, every 30 minutes on weekdays: the session.
     - cron: '*/30 4-10 * * 1-5'
     # Hourly the rest of the day, so a night-time failure is still noticed.
-    - cron: '5 11-23,0-3 * * *'
+    # Plain hourly rather than '5 11-23,0-3 * * *': the wrapped hour list was the
+    # only unusual thing in this file, and a schedule that never fires cannot be
+    # debugged by reading it. If this fires, the expression was the cause.
+    - cron: '5 * * * *'
   workflow_dispatch:
     inputs:
       probe:
