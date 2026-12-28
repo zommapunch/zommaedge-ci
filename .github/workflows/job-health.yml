@@ -67,6 +67,10 @@ jobs:
           else
             # The dedupe file remembers the last alarm sent, so the same one is not
             # repeated inside the hour however many times this job runs.
+            # Say what the shell will actually pass: the log echoes the script text, not
+            # the expansion, and on 28 Dec a forced miss that looked right in the text
+            # never reached the script.
+            echo "assume_missing=[${ASSUME_MISSING}] -> [${ASSUME_MISSING:+--assume-missing=$ASSUME_MISSING}]"
             python3 scripts/job_health.py --dedupe-file .ops/job-health-last.json \
               ${ASSUME_MISSING:+--assume-missing="$ASSUME_MISSING"}
           fi
