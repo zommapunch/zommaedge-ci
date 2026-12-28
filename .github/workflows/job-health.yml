@@ -1,29 +1,40 @@
 name: Job health
 
 # Did every expected start actually happen? The dispatcher Worker is the only
-# starter for the session jobs now, so a dead Worker, a bad token or a dropped row
+# starter for the session jobs, so a dead Worker, a bad token or a dropped row
 # looks exactly like a quiet day: the files stop moving and every page keeps
 # rendering. scripts/job_health.py walks the Worker's own schedule, looks for a run
 # at each expected slot in the run history, and messages Telegram when one is
 # missing.
 #
-# It used to carry its own crons as well, on the argument that an alarm started
-# only by the thing it watches is not an alarm. The Worker's 08:35 and 16:00 rows
-# start it now, and the cron made it run twice at each slot - two summaries a slot -
-# so the crons are gone. The script and the probe below are untouched.
+# Two starters on purpose. An alarm that depends on the thing it watches is not an
+# alarm: if the Worker dies, its own 08:35/12:00/14:30/16:00 rows never fire and
+# nothing says so. So this file carries its own GitHub cron as well - every 30
+# minutes through the session and hourly otherwise - and the Worker's rows stay as
+# the second starter. The alarm is deduped inside an hour, so the doubled starters
+# and a dead Worker both produce one message, not one per run.
 
 on:
-  # Dispatch only. The Cloudflare dispatcher Worker owns this job's start; the
-  # cron that used to sit here fired hours late and made a second starter.
+  # Dispatch only, from the Worker: the rows in its DUE table still start this job.
+  # The cron below is the independent starter, not a second source of truth.
+  schedule:
+    # 04:00-10:30 UTC = 09:30-16:00 IST, every 30 minutes on weekdays: the session.
+    - cron: '*/30 4-10 * * 1-5'
+    # Hourly the rest of the day, so a night-time failure is still noticed.
+    - cron: '5 11-23,0-3 * * *'
   workflow_dispatch:
     inputs:
       probe:
         description: "probe: send one labelled test line to Telegram and print the response body, check nothing"
         required: false
         default: "false"
+      assume_missing:
+        description: "test only: WF@HH:MM to report as a missing start, proving the alarm without touching the Worker"
+        required: false
+        default: ""
 
 permissions:
-  contents: read
+  contents: write        # to commit the dedupe state below
   actions: read
 
 concurrency:
@@ -46,6 +57,7 @@ jobs:
           GH_TOKEN_CI: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN_ZO: ${{ secrets.ZO_TOKEN }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          ASSUME_MISSING: ${{ inputs.assume_missing }}
         run: |
           # The probe exists because a dropped alarm looks exactly like no alarm: it
           # sends one labelled test line and prints Telegram's own answer, so a dead
@@ -53,5 +65,27 @@ jobs:
           if [ "${{ inputs.probe }}" = "true" ]; then
             python3 scripts/job_health.py --probe-telegram
           else
-            python3 scripts/job_health.py
+            # The dedupe file remembers the last alarm sent, so the same one is not
+            # repeated inside the hour however many times this job runs.
+            python3 scripts/job_health.py --dedupe-file .ops/job-health-last.json \
+              ${ASSUME_MISSING:+--assume-missing "$ASSUME_MISSING"}
           fi
+
+      - name: Remember the alarm that was sent
+        if: always()
+        run: |
+          git config user.name "job-health-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add .ops/job-health-last.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "no new alarm state"
+            exit 0
+          fi
+          git commit -q -m "job health: last alarm $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          for attempt in 1 2 3; do
+            git pull -q --rebase --autostash origin main || true
+            if git push -q origin HEAD:main; then echo "pushed on attempt $attempt"; exit 0; fi
+            sleep $((attempt * 5))
+          done
+          echo "could not push the alarm state after 3 attempts - the check itself already ran"
+          exit 0
