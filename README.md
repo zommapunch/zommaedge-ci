@@ -7,36 +7,11 @@ guards is not an alarm.
 
 ## The schedule is not in this repo
 
-The dispatcher's due table - which workflow starts at which IST minute, on which weekdays,
-with which inputs - exists only inside the deployed Worker script zommaedge-dispatcher in
-Cloudflare. No file in this repo, and none in zommapunch/zommaedge, holds a copy.
+The dispatcher's due table is maintained privately, in the ops notes kept outside this repo.
+Nothing here describes how it is exported or redeployed, and nothing here should.
 
-That means a from-scratch redeploy of the Worker from anything written down loses all 75
-rows at once: every scheduled job on the site stops, and the only symptom is files quietly
-going a session stale. Export the live table before touching the Worker:
-
-    CF_TOKEN=...   # vault: "Cloudflare API token (zommaedge dispatcher)"
-    ACCOUNT=f1ea5b541b6457713ea5232247b0a5b7
-    curl -s -H "Authorization: Bearer $CF_TOKEN" \
-      "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/scripts/zommaedge-dispatcher" \
-      -o dispatcher.multipart
-    sed -n '/^\/\/ zommaedge dispatcher/,$p' dispatcher.multipart | sed '$d' > dispatcher.js
-
-The API answers with a multipart body: the script is the worker.js part, so the two sed
-calls drop the wrapper and leave the whole scheduler - the DUE table and the code that reads
-it. That file is what has to go back up. Read it back after any deploy and check the row
-count and a couple of rows before trusting it.
-
-A redeploy also needs settings that are in no repo either:
-
-- cron trigger */5 * * * *
-- the GH_TOKEN secret binding, a token with Actions write on this repo and on
-  zommapunch/zommaedge
-- compatibility date 2026-12-01
-
-The alarm path does not depend on a Telegram binding: the Worker relays a failed dispatch
-through guard-alarm.yml, which holds the Telegram token as a repo secret, and opens an
-issue here if that relay fails too.
+A failed dispatch is relayed through guard-alarm.yml. If the relay itself fails it opens an
+issue here, so a silent scheduler is visible without anyone watching for it.
 
 ## scripts/job_health.py mirrors that table
 
