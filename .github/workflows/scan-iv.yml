@@ -94,8 +94,15 @@ jobs:
             echo "bhavcopy for $D is available; filling the IV sections"
             python3 scripts/scan_lists_iv.py --lists scans/lists.json --date "$DAY"
           else
-            echo "bhavcopy for $D not published yet; stripping the IV/OI sections"
-            python3 scripts/strip_stale_iv.py scans/lists.json
+            # 29 Dec: this branch used to strip the sections and publish a file dated
+            # today with none in it. At 16:05 that is a placeholder the 20:35 start
+            # fills. At 20:35, when the bhavcopy is late, it is a lie about coverage:
+            # that night it replaced the 28th sections with a 59-byte empty file dated
+            # the 29th, and the page went from stale to blank. A file dated yesterday
+            # with real sections can be spotted; an empty one dated today reads as
+            # "there is no data". So the file is left alone and the run says it waited.
+            echo "bhavcopy for $D not published yet; leaving scans/lists.json untouched so it keeps its own session date, and waiting for the next start"
+            exit 0
           fi
 
       - name: Commit and push when it changed
