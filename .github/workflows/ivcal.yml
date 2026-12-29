@@ -62,7 +62,14 @@ jobs:
       - name: Build the calendar
         if: steps.guard.outputs.run == 'yes'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The repo this reads is zommaedge, which is private. The ci repo's own
+          # GITHUB_TOKEN cannot see it, so every contents read came back 404 and
+          # ivcal_build.py - whose rule is that a 404 means the path is absent -
+          # reported "term/events.json is missing on the term branch" and refused
+          # to publish. That is how the first ever run of this workflow died at
+          # 19:15 on 29 Dec (run 52533759900). ZO_TOKEN is the same secret the
+          # checkout above already uses for that repo.
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
         run: |
           set -euo pipefail
           DAY="${{ github.event.inputs.day }}"
