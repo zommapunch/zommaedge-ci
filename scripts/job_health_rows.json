@@ -2,7 +2,7 @@
  "generated_from": "worker.next35.js",
  "generated_at": "2026-12-29T03:54:53.870Z",
  "body_sha256": "d1d0e942707057df43fc9cf570d1e10a8d71088fc203782d0a1796796f4992a3",
- "row_count": 80,
+ "row_count": 83,
  "rows": [
   {
    "repo": "zommapunch/zommaedge-ci",
@@ -1063,6 +1063,63 @@
    "prev": false,
    "handover": false,
    "always": false
+  },
+  {
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "oirec.yml",
+   "ist": "09:15",
+   "every": null,
+   "until": "15:35",
+   "dow": null,
+   "dows": null,
+   "prev": false,
+   "handover": false,
+   "always": false
+  },
+  {
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "oirec.yml",
+   "ist": "12:55",
+   "every": null,
+   "until": "15:35",
+   "dow": null,
+   "dows": null,
+   "prev": false,
+   "handover": false,
+   "always": false
+  },
+  {
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "option-premium-refresh.yml",
+   "ist": "20:50",
+   "every": null,
+   "until": null,
+   "dow": null,
+   "dows": null,
+   "prev": false,
+   "handover": false,
+   "always": false
   }
- ]
+ ],
+ "added_by_hand": {
+  "at": "2026-12-29T22:50+05:30",
+  "why": "The deployed Worker body gained oirec.yml (09:15, 12:55, mustReach 15:35) and option-premium-refresh.yml (20:50) after this table was generated (body d1d0e942, generated 2026-12-29T03:54Z), so a missed start for either would have been silent - and oirec's first start is the next trading morning. These three rows were added by hand because the deployed worker.next35.js body is not readable from here; regenerate with gen_job_health_rows.mjs against the current body at the next deploy and this field goes away.",
+  "rows": [
+   [
+    "oirec.yml",
+    "09:15"
+   ],
+   [
+    "oirec.yml",
+    "12:55"
+   ],
+   [
+    "option-premium-refresh.yml",
+    "20:50"
+   ]
+  ]
+ }
 }
