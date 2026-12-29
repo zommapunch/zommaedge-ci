@@ -49,7 +49,13 @@ jobs:
   sheet:
     runs-on: ubuntu-latest
     env:
-      GITHUB_REPOSITORY: zommapunch/zommaedge
+      # NOT GITHUB_REPOSITORY: that name belongs to the runner's own default
+      # variables, so the shell keeps seeing zommapunch/zommaedge-ci whatever this
+      # block says (the log even prints the value below, which makes it look right).
+      # On 29 Dec at 20:15 the publish step pushed to the ci repo, got "Permission to
+      # zommapunch/zommaedge-ci.git denied to zommapunch", exit 128, and the day's
+      # drawn sheet died with the runner. DATA_REPO is the name every step uses.
+      DATA_REPO: zommapunch/zommaedge
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -139,7 +145,7 @@ jobs:
           KEEP=120
           cd /tmp && rm -rf pub && mkdir pub && cd pub
           git init -q
-          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${DATA_REPO}.git"
           if git fetch -q origin scans; then git checkout -q -B scans origin/scans; else git checkout -q --orphan scans; fi
           cp /tmp/scans/*.png /tmp/scans/index.json .
           # the WebP twin is written beside every PNG, but its writer swallows a
@@ -191,7 +197,7 @@ jobs:
             # published. A failure here is a real failure, so it names the URL and
             # the status instead of dying silently under curl -f.
             mkdir -p /tmp/prev
-            U1="https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/index.json?ref=scans"
+            U1="https://api.github.com/repos/${DATA_REPO}/contents/index.json?ref=scans"
             C1=$(curl -s -o /tmp/prev/index.json -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github.raw" "$U1" || echo 000)
             if [ "$C1" != "200" ]; then
@@ -199,7 +205,7 @@ jobs:
               exit 1
             fi
             DATE=$(python3 -c "import json;print(json.load(open('/tmp/prev/index.json'))['date'])")
-            U2="https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/${DATE}.png?ref=scans"
+            U2="https://api.github.com/repos/${DATA_REPO}/contents/${DATE}.png?ref=scans"
             C2=$(curl -s -o "/tmp/prev/${DATE}.png" -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github.raw" "$U2" || echo 000)
             if [ "$C2" != "200" ]; then
