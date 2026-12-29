@@ -1,0 +1,298 @@
+name: Option premium refresh
+
+# The Cloudflare DUE row owns the start time. No second timer here.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: option-premium-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the private data repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          path: data
+      - name: Check out the raw chains
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: premraw
+          path: raw
+      - name: Check out delivery history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: deliv
+          path: delivery
+          sparse-checkout: d
+          persist-credentials: false
+      - name: Append and validate the source sessions
+        id: append
+        working-directory: data
+        run: |
+          set -euo pipefail
+          raw="$GITHUB_WORKSPACE/raw"
+          log="$RUNNER_TEMP/premium-preflight.log"
+          base_last=$(python3 -c 'import json; print(json.load(open("prem/status.json"))["last_complete"])')
+          base_asof=$(python3 -c 'import json; print(json.load(open("deliv/prembacktest.json"))["asof"])')
+          if python3 scripts/prem_append.py --raw "$raw" --dest prem --check >"$log" 2>&1; then
+            check_rc=0
+          else
+            check_rc=$?
+            if [ "$check_rc" -ne 1 ]; then
+              echo '::error::Freshness check failed for a reason other than stale data.'
+              exit "$check_rc"
+            fi
+          fi
+          if [ "$check_rc" -ne 0 ]; then
+            if ! python3 scripts/prem_append.py --raw "$raw" --dest prem >"$RUNNER_TEMP/premium-append.log" 2>&1; then
+              echo '::error::Premium append failed; no data was published.'
+              exit 1
+            fi
+          fi
+          BASE_LAST="$base_last" BASE_ASOF="$base_asof" CHECK_RC="$check_rc" PREFLIGHT="$log" python3 - <<'PY'
+          import json, os, pathlib, re, sys
+
+          def fail(message):
+              print('::error::' + message)
+              raise SystemExit(1)
+
+          root = pathlib.Path('.')
+          raw = pathlib.Path(os.environ['GITHUB_WORKSPACE']) / 'raw' / 'sessions'
+          base_last = os.environ['BASE_LAST']
+          base_asof = os.environ['BASE_ASOF']
+          check_rc = int(os.environ['CHECK_RC'])
+          status = json.loads((root / 'prem/status.json').read_text())
+          backtest = json.loads((root / 'deliv/prembacktest.json').read_text())
+          last = status.get('last_complete')
+          if not last or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', last):
+              fail('Append did not produce a valid last-complete date.')
+          attempts = {x['d']: x['state'] for x in status.get('attempts', [])}
+          check_text = pathlib.Path(os.environ['PREFLIGHT']).read_text()
+          match = re.search(r'newest traded session (\d{4}-\d{2}-\d{2})', check_text)
+          expected = match.group(1) if match else None
+
+          # Read and date-check every valid raw session. A missing source placeholder
+          # is not a session and is never allowed to stand in for one.
+          sessions = {}
+          if not raw.is_dir():
+              fail('Raw session directory is absent.')
+          for path in raw.glob('*.json'):
+              if not re.fullmatch(r'\d{4}-\d{2}-\d{2}\.json', path.name):
+                  fail('Raw session directory contains an unexpected file.')
+              day = path.stem
+              try:
+                  doc = json.loads(path.read_text())
+              except Exception:
+                  fail('A raw session file cannot be read as JSON.')
+              if doc.get('missing'):
+                  continue
+              rows = doc.get('rows')
+              if doc.get('d') != day or not isinstance(rows, dict) or not rows:
+                  fail('A raw session file is empty or has a mismatched date.')
+              sessions[day] = set(rows)
+          if not sessions:
+              fail('No valid raw sessions are available.')
+
+          # Every published premium row must have its own matching raw source,
+          # for every symbol and date, before any rebuild can start.
+          prem = root / 'prem'
+          if not (prem / 'index.json').is_file() or not (prem / 'NIFTY.json').is_file():
+              fail('Published premium index or NIFTY series is absent.')
+          for path in prem.glob('*.json'):
+              if path.name in ('index.json', 'status.json', 'vix.json'):
+                  continue
+              try:
+                  series = json.loads(path.read_text())
+              except Exception:
+                  fail('A published premium series cannot be read as JSON.')
+              symbol = series.get('k')
+              rows = series.get('rows')
+              if not symbol or not isinstance(rows, list):
+                  fail('A published premium series has an invalid shape.')
+              for row in rows:
+                  if not isinstance(row, list) or not row or row[0] not in sessions or symbol not in sessions[row[0]]:
+                      fail('A published premium row has no matching raw session source.')
+          nifty = json.loads((prem / 'NIFTY.json').read_text())
+          nifty_dates = {row[0] for row in nifty.get('rows', [])}
+          if last not in nifty_dates or nifty.get('to') != last:
+              fail('The latest completed session produced no NIFTY premium row.')
+          if not nifty_dates.issubset(sessions):
+              fail('The raw branch is missing a session used by the premium series.')
+
+          # If the latest F&O file is not here yet, do not treat an empty source
+          # placeholder as a successful session. Keep any complete prior catch-up
+          # eligible for rebuild, and leave the pending newest date out of raw.
+          pending = []
+          for day, state in attempts.items():
+              if state not in ('missing', 'unknown'):
+                  continue
+              p = raw / (day + '.json')
+              doc = json.loads(p.read_text()) if p.is_file() else {}
+              if (day == expected and day > last or expected is None and state == 'unknown' and day > last) and doc.get('missing'):
+                  pending.append(day)
+              elif day <= last or (expected and day != expected):
+                  fail('An unresolved earlier session gap would be hidden by this rebuild.')
+              else:
+                  fail('Cannot establish whether the missing session source is pending.')
+          if expected and last < expected and expected not in pending:
+              fail('The newest traded session has neither a valid raw session nor a pending source marker.')
+          if expected and last > expected:
+              fail('The completed raw range is later than the newest verified traded session.')
+
+          delivery = pathlib.Path(os.environ['GITHUB_WORKSPACE']) / 'delivery' / 'd'
+          if len(list(delivery.glob('*.json'))) < 1000:
+              fail('Delivery input history is incomplete; refusing to rebuild.')
+          for symbol in ('360ONE', 'RELIANCE'):
+              p = delivery / (symbol + '.json')
+              if not p.is_file():
+                  fail('A delivery input readiness check failed.')
+              rows = json.loads(p.read_text()).get('rows') or []
+              if not rows or rows[-1][0] < last:
+                  fail('Delivery inputs do not reach the latest completed session.')
+
+          build = check_rc != 0 and (last > base_last or base_asof != last)
+          if pending and last == base_last and base_asof == last:
+              build = False
+          # For a rebuild, the raw calendar must exactly match the NIFTY session
+          # calendar. This catches both missing files and a source that produced no
+          # premium session despite the expected bhavcopy being present.
+          if build and set(sessions) != nifty_dates:
+              fail('The raw branch and premium series have different session calendars.')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              out.write('build=' + ('yes' if build else 'no') + '\n')
+          PY
+          if [ "$(grep -c '^build=yes$' "$GITHUB_OUTPUT" || true)" -gt 0 ]; then
+            echo 'Validated complete raw and delivery inputs for the rebuild.'
+          else
+            echo 'No rebuild needed or the newest F&O bhavcopy has not landed.'
+          fi
+      - name: Publish complete raw sessions and verify the remote branch
+        working-directory: data
+        run: |
+          set -euo pipefail
+          raw="$GITHUB_WORKSPACE/raw"
+          git -C "$raw" config user.name premium-bot
+          git -C "$raw" config user.email actions@users.noreply.github.com
+          cd "$raw"
+          python3 - <<'PY'
+          import json, pathlib, re, subprocess
+          if subprocess.check_output(['git', 'diff', '--name-only']):
+              raise SystemExit('::error::A tracked raw file changed; refusing to publish it.')
+          for name in subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard'], text=True).splitlines():
+              if not re.fullmatch(r'sessions/\d{4}-\d{2}-\d{2}\.json', name):
+                  raise SystemExit('::error::Raw checkout contains an unexpected file.')
+              doc = json.loads(pathlib.Path(name).read_text())
+              if not doc.get('missing') and doc.get('d') == pathlib.Path(name).stem and doc.get('rows'):
+                  subprocess.run(['git', 'add', '--', name], check=True)
+          PY
+          if ! git diff --cached --quiet; then
+            git commit -qm 'Option premium: append raw sessions'
+            git push -q origin HEAD:premraw || { echo '::error::Raw branch push failed; main was not changed.'; exit 1; }
+          fi
+          git fetch -q origin +refs/heads/premraw:refs/remotes/origin/premraw
+          cd "$GITHUB_WORKSPACE/data"
+          python3 - <<'PY'
+          import hashlib, json, pathlib, subprocess
+          raw = pathlib.Path('..') / 'raw'
+          sessions_dir = raw / 'sessions'
+          required = {}
+          for p in pathlib.Path('prem').glob('*.json'):
+              if p.name in ('index.json', 'status.json', 'vix.json'):
+                  continue
+              doc = json.loads(p.read_text())
+              for row in doc.get('rows', []):
+                  required.setdefault(row[0], set()).add(doc['k'])
+          tree = subprocess.check_output(['git', '-C', str(raw), 'ls-tree', '-r', '-z', 'origin/premraw', '--', 'sessions'])
+          remote = {}
+          for item in tree.split(b'\0'):
+              if not item:
+                  continue
+              meta, name = item.split(b'\t', 1)
+              mode, kind, sha = meta.decode().split()
+              if name.decode().endswith('.json'):
+                  remote[name.decode()] = sha
+          missing = []
+          for day, symbols in required.items():
+              name = 'sessions/' + day + '.json'
+              p = sessions_dir / (day + '.json')
+              if name not in remote or not p.is_file():
+                  missing.append(day)
+                  continue
+              body = p.read_bytes()
+              local_sha = hashlib.sha1(b'blob ' + str(len(body)).encode() + b'\0' + body).hexdigest()
+              if local_sha != remote[name]:
+                  missing.append(day)
+                  continue
+              doc = json.loads(body)
+              if doc.get('d') != day or doc.get('missing') or not symbols.issubset(doc.get('rows', {})):
+                  missing.append(day)
+          if missing:
+              raise SystemExit('::error::Remote raw branch is missing verified session inputs.')
+          PY
+          echo 'Verified that the remote raw branch holds every session required by the premium series.'
+      - name: Rebuild the premium and VIX tables in one pass
+        if: steps.append.outputs.build == 'yes'
+        working-directory: data
+        run: |
+          set -euo pipefail
+          if python3 scripts/prem_backtest.py --sessions "$GITHUB_WORKSPACE/raw" --deliv "$GITHUB_WORKSPACE/delivery/d" --out deliv --vixout prem >"$RUNNER_TEMP/premium-rebuild.log" 2>&1; then
+            echo 'Rebuild completed.'
+          else
+            code=$?
+            if [ "$code" -eq 3 ]; then echo '::error::Premium case-count guard refused a smaller result.'; else echo "::error::Backtest exited $code; no data was published."; fi
+            exit "$code"
+          fi
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          status = json.load(open('prem/status.json'))
+          output = json.load(open('deliv/prembacktest.json'))
+          cov = output.get('coverage') or {}
+          prior = json.loads(subprocess.check_output(['git', 'show', 'HEAD:deliv/prembacktest.json']))['coverage']
+          last = status.get('last_complete')
+          if not last or output.get('asof') != last or cov.get('last') != last:
+              raise SystemExit('::error::Status, table as-of date and coverage end disagree.')
+          if cov.get('first') != prior.get('first') or cov.get('sessions', 0) < prior.get('sessions', 0):
+              raise SystemExit('::error::Rebuild would shorten the published history.')
+          missing = sorted({x['d'] for x in (status.get('attempts') or []) if x.get('state') == 'missing' and x['d'] > last})
+          if sorted(cov.get('missing') or []) != missing:
+              raise SystemExit('::error::Status and table gap indicators disagree.')
+          raw_dates = set()
+          for p in (pathlib.Path(os.environ['GITHUB_WORKSPACE']) / 'raw' / 'sessions').glob('*.json'):
+              doc = json.loads(p.read_text())
+              if not doc.get('missing') and doc.get('rows'):
+                  raw_dates.add(doc['d'])
+          nifty = json.load(open('prem/NIFTY.json'))
+          if set(r[0] for r in nifty.get('rows', [])) != raw_dates or cov.get('sessions') != len(raw_dates):
+              raise SystemExit('::error::Rebuilt session coverage does not match the complete raw calendar.')
+          PY
+      - name: Publish rebuilt tables and verify main
+        if: steps.append.outputs.build == 'yes'
+        working-directory: data
+        run: |
+          set -euo pipefail
+          git config user.name premium-bot
+          git config user.email actions@users.noreply.github.com
+          git add -- prem deliv/prembacktest.json
+          if ! git diff --cached --quiet; then
+            git commit -qm 'Option premium: refresh tables and VIX'
+            git push -q origin HEAD:main || { echo '::error::Main push failed; raw sessions are safe.'; exit 1; }
+          fi
+          git fetch -q origin +refs/heads/main:refs/remotes/origin/main
+          for file in prem/status.json deliv/prembacktest.json; do
+            test "$(git rev-parse "HEAD:$file")" = "$(git rev-parse "origin/main:$file")" || { echo '::error::Remote main does not match the validated build.'; exit 1; }
+          done
+          echo 'Verified the private main branch readback.'
