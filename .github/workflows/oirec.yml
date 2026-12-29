@@ -1,0 +1,122 @@
+name: OI chain recorder (minute)
+
+# The recorder the three pages read: oi.html, oichange.html and optionchart.html all
+# build "/d/oirec/oirec/" and expect oirec/<day>/<SYM>.json. This replaces the
+# fifteen-second job (cancelled on 29 Dec) with the shape that works: one process,
+# one pull a minute, one writer, and no book step inside it.
+#
+# Why one a minute: the 15s job spawned a fresh python process every 15 seconds, each
+# doing a cookie warm-up and up to three attempts on a 2s/6s ladder when NSE refused -
+# a dozen requests a minute at a rate limit, which is what got it 403'd from its first
+# pull on 29 Dec (59 pulls, 59 failures) while oi-chain, pulling once a minute from one
+# long-lived process, read the same endpoint all morning without a single refusal.
+#
+# Why no book step: book_recorder is book-record.yml's job. Running it here as well put
+# two writers on book/index.json, and on 29 Dec a lost push race left that worktree
+# dirty and cost the book 09:32 to 12:09 of depth.
+#
+# Why it fails itself: the 15s job printed "nonzero=59" and exited 0, so it would have
+# ended green having recorded nothing. Three consecutive failed pulls now end the run
+# red, and so does a run that ends with any failure at all.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "loop (the session) or once (one pull, for a hand check)"
+        default: "loop"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: oi-recorder
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    # No GITHUB_REPOSITORY here: a workflow cannot override the runner's own default
+    # variables, so a job-level copy reads right and does nothing - that is exactly what
+    # broke scan-daily's publish on 29 Dec. oi_recorder.py carries the repo as its own
+    # constant, so nothing here needs it.
+    timeout-minutes: 400
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: git identity for the recorder commits
+        run: |
+          git config --global user.name "OI recorder"
+          git config --global user.email "oi-recorder@users.noreply.github.com"
+
+      - name: NIFTY and BANKNIFTY, once a minute, 09:15-15:35 IST
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -u
+          python3 - <<'PY'
+          import datetime as dt, os, subprocess, sys, time
+          IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+          OPEN, LAST = 9 * 60 + 15, 15 * 60 + 35
+          SPACING = 60
+          FAILS_TO_STOP = 3
+          mode = (os.environ.get("MODE") or "loop").strip().lower()
+          # BANKNIFTY rides the same pull. oi_recorder.py already tolerates one symbol
+          # failing without losing the other's snapshot, so a BANKNIFTY refusal costs
+          # NIFTY nothing.
+          cmd = [sys.executable, "scripts/oi_recorder.py", "--symbols", "NIFTY,BANKNIFTY", "--once"]
+          print("mode=%s spacing=%ds cmd=%s" % (mode, SPACING, " ".join(cmd[1:])), flush=True)
+
+          def in_window(now):
+              return now.weekday() <= 4 and OPEN <= now.hour * 60 + now.minute <= LAST
+
+          pulls = bad = fails = gaps = 0
+          prev_end = None
+          while True:
+              now = dt.datetime.now(IST)
+              if mode != "once" and not in_window(now):
+                  print("outside the session (%s IST) - stopping" % now.strftime("%a %H:%M"), flush=True)
+                  break
+              if prev_end is not None and now.timestamp() - prev_end > SPACING + 30:
+                  gaps += 1
+              t0 = time.time()
+              r = subprocess.run(cmd, capture_output=True, text=True)
+              took = time.time() - t0
+              rc = r.returncode
+              pulls += 1
+              if rc != 0:
+                  bad += 1
+                  fails += 1
+              else:
+                  fails = 0
+              line = "pull %s took %.1fs rc=%d | pulls=%d nonzero=%d fails_in_a_row=%d gaps=%d" % (
+                  now.strftime("%H:%M:%S"), took, rc, pulls, bad, fails, gaps)
+              print(line, flush=True)
+              print(r.stdout or "", flush=True)
+              if r.stderr:
+                  print(r.stderr, flush=True)
+              summary = os.environ.get("GITHUB_STEP_SUMMARY")
+              if summary and (mode != "loop" or pulls % 20 == 0):
+                  with open(summary, "a") as fh:
+                      fh.write("\n```\n" + line + "\n" + (r.stdout or "") + (r.stderr or "") + "\n```\n")
+              if fails >= FAILS_TO_STOP:
+                  print("%d pulls in a row failed - stopping so this run goes red instead of "
+                        "recording nothing and ending green" % fails, flush=True)
+                  sys.exit(1)
+              prev_end = time.time()
+              if mode != "loop":
+                  break
+              nxt = (time.time() // SPACING + 1) * SPACING
+              time.sleep(max(1, nxt - time.time()))
+          print("done: pulls=%d nonzero=%d gaps=%d" % (pulls, bad, gaps), flush=True)
+          if bad:
+              sys.exit(1)
+          PY
