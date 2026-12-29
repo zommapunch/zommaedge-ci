@@ -150,6 +150,21 @@ def slots_for(row, day):
     return out
 
 
+def never_started(run, now, limit_min=10):
+    """A run that was created but never started is not a start.
+
+    GitHub creates the run as soon as the row fires and only then looks for a
+    runner: on 29 Dec fii-daily sat `queued` with zero jobs for 26 minutes and
+    every "did the row fire" check passed, because a run existed. Ten minutes is
+    long enough for a cold runner and short enough to catch a stuck queue.
+    """
+    if not isinstance(run, dict):
+        return False
+    if run.get("status") not in ("queued", "pending"):
+        return False
+    return (now - run["created"]).total_seconds() / 60.0 > limit_min
+
+
 def window(now):
     """From 08:00 IST on the previous weekday, to now.
 
@@ -444,6 +459,7 @@ def main():
             days.append(d)
         d += dt.timedelta(days=1)
 
+    qslots = {}                 # workflow -> slots whose run was created but never started
     for row in ([] if a.liveness_only else ROWS):
         repo_key, wf = row[0], row[1]
         key = (repo_key, wf)
@@ -497,7 +513,7 @@ def main():
                         hit = r
                         break
                     if (live_run_counts and r["created"] < slot
-                            and (r["conclusion"] is None or r["updated"] > slot)):
+                            and r.get("status") == "in_progress"):
                         hit = r
                         print(f"{slot.strftime('%H:%M')} satisfied by the "
                               f"{r['created'].astimezone(IST).strftime('%H:%M')} run still in progress")
@@ -509,6 +525,23 @@ def main():
                 # before. The run is the row's intent either way; it says which repo it was
                 # found in, so a stray cron left in the old repo stays visible.
                 other_unreadable = []
+                if hit is not None and never_started(hit, now):
+                    # A second run of the same workflow waits in its own concurrency
+                    # group (cancel-in-progress: false) while the first one is still
+                    # covering the session - six of those were pending on 29 Dec and
+                    # every one of them was being served. So a pending run is only a
+                    # finding when NOTHING of that workflow is running: then the slot
+                    # has a run and no worker, which is the failure this looks for.
+                    cover = [o for o in runs
+                             if o is not hit and o.get("status") == "in_progress"]
+                    if cover:
+                        print(f"{slot.strftime('%H:%M')} satisfied by the "
+                              f"{cover[0]['created'].astimezone(IST).strftime('%H:%M')} "
+                              f"run still in progress")
+                    else:
+                        qslots.setdefault(f"{repo_key}/{wf}", []).append(
+                            (slot, hit["created"], hit["status"], hit["id"]))
+                        continue
                 if hit is None:
                     for other_key in REPOS:
                         if other_key == repo_key:
@@ -523,7 +556,7 @@ def main():
                         for r in other:
                             if slot <= r["created"] <= slot + tol or (
                                     live_run_counts and r["created"] < slot
-                                    and (r["conclusion"] is None or r["updated"] > slot)):
+                                    and r.get("status") == "in_progress"):
                                 hit = r
                                 print(f"{slot.strftime('%H:%M')} found in "
                                       f"{REPOS[other_key]}, not in {REPOS[repo_key]}: "
@@ -583,6 +616,16 @@ def main():
         lines.append(f"window: {since.strftime('%a %d %b %H:%M IST')} to {now.strftime('%a %d %b %H:%M IST')}")
         lines.append("a missing start means the row did not fire: the Worker, its token, or that row.")
 
+    if qslots:
+        total_q = sum(len(v) for v in qslots.values())
+        lines.append(f"dispatcher health (started): {total_q} run(s) created but never "
+                     f"started - queued more than 10 min with nothing of that workflow running")
+        for k in sorted(qslots):
+            for slot, created, status, rid in qslots[k][:3]:
+                lines.append(f"- {k}: {slot.strftime('%H:%M')} slot, run {rid} created "
+                             f"{created.astimezone(IST).strftime('%H:%M')} and still {status}")
+        lines.append("a queued run is not a start: the row fired, the job never ran.")
+
     if stalled:
         lines.append(f"pipeline liveness: {len(stalled)} branch(es) stopped moving mid-session")
         for st in stalled:
@@ -621,6 +664,9 @@ def main():
     if a.json:
         print(json.dumps({"ok": not by_wf and not stalled and not blind and not cal_warn, "missing": missing,
                           "calendar": cal_warn,
+                          "not_started": [{"workflow": k, "slot": v[0][0].isoformat(),
+                                           "run": v[0][3], "status": v[0][2]}
+                                          for k, v in sorted(qslots.items())],
                           "stalled": stalled, "blind": blind, "untested": untested,
                           "window_from": since.isoformat(), "window_to": now.isoformat()}, indent=1))
     else:
@@ -629,7 +675,7 @@ def main():
     # Only shout when something is actually missing: a daily "all ok" is noise the
     # user learns to ignore, and then the one that matters goes unread.
     token = os.environ.get("TELEGRAM_TOKEN", "")
-    alarm = bool(by_wf or stalled or blind or cal_warn)
+    alarm = bool(by_wf or qslots or stalled or blind or cal_warn)
     # The same alarm inside the dedupe window is not news: a dead Worker would
     # otherwise send one of these every half hour until someone reads it.
     fingerprint = json.dumps({
