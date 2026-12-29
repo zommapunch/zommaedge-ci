@@ -55,6 +55,7 @@ jobs:
           if [ "$remain" -le 0 ]; then echo "after the close - nothing to fetch"; exit 0; fi
           fail=0        # consecutive fetch failures
           stale=0       # consecutive cycles that produced no new bar, inside the session
+          unpushed=0    # consecutive commits that the term1m branch never received
           last_bar=0
           while [ "$SECONDS" -lt "$deadline" ]; do
             git fetch -q origin term1m || true
@@ -73,7 +74,23 @@ jobs:
               echo "no change"
             else
               git commit -q -m "Terminal 1m bars $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-              git push -q -f origin term1m || echo "push failed; next cycle retries"
+              # The branch, not the local file: a bar written here and never pushed is
+              # the book-record failure exactly - the loop keeps producing, the branch
+              # stops moving, and every local check still passes. git push does not move
+              # refs/remotes/origin here, so ask the remote what it actually holds.
+              if git push -q -f origin term1m; then
+                head=$(git rev-parse HEAD)
+                remote=$(git ls-remote origin refs/heads/term1m | cut -f1)
+                if [ "$remote" = "$head" ]; then
+                  unpushed=0
+                else
+                  unpushed=$((unpushed + 1))
+                  echo "pushed $head but term1m holds $remote ($unpushed in a row)"
+                fi
+              else
+                unpushed=$((unpushed + 1))
+                echo "push failed ($unpushed in a row); next cycle retries"
+              fi
             fi
             # A fetch can succeed and still return the same bars. That is the other way
             # this freezes, and from outside it looks exactly like "no change". Only
@@ -86,8 +103,8 @@ jobs:
               stale=0
             fi
             last_bar=$bar
-            if [ "$fail" -ge 3 ] || [ "$stale" -ge 5 ]; then
-              echo "STALL: $fail fetch failures in a row, $stale cycles with no new bar (last bar $bar) - exiting non-zero so the next run can start"
+            if [ "$fail" -ge 3 ] || [ "$stale" -ge 5 ] || [ "$unpushed" -ge 2 ]; then
+              echo "STALL: $fail fetch failures in a row, $stale cycles with no new bar (last bar $bar), $unpushed commits the branch never received - exiting non-zero so the next run can start"
               exit 1
             fi
             cd "$GITHUB_WORKSPACE"
