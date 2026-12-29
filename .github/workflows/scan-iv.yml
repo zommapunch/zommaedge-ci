@@ -78,7 +78,13 @@ jobs:
       - name: Fill the sections, or strip them when the bhavcopy is not out yet
         if: steps.guard.outputs.run == 'yes'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # iv_oi_fetch.py reads deliv/matrix.json through the contents API of
+          # zommapunch/zommaedge, which is private: with the ci repo's own
+          # GITHUB_TOKEN that read answers 404, the script swallows it, and the
+          # OI-change section comes out empty while the run is green. Same failure
+          # as ivcal's build step on 29 Dec. ZO_TOKEN is the secret the checkout
+          # above already uses for that repo.
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
         run: |
           set -euo pipefail
           DAY="${{ github.event.inputs.day }}"
