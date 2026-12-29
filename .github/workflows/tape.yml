@@ -107,13 +107,18 @@ jobs:
             deadline=$((SECONDS + remain))
           fi
 
+          fail=0        # consecutive slices that captured nothing
+          pushfail=0    # consecutive slices whose commit the tape branch never received
           while [ "$SECONDS" -lt "$deadline" ]; do
             git fetch -q origin tape || true
             git worktree remove --force /tmp/tapewt 2>/dev/null || true
             rm -rf /tmp/tapewt
             git worktree add -q -B tape /tmp/tapewt origin/tape
             if ! python3 scripts/tape_recorder.py --out /tmp/tapewt --minutes "$minutes"; then
-              echo "slice ended with nothing captured"
+              fail=$((fail + 1))
+              echo "slice ended with nothing captured ($fail in a row)"
+            else
+              fail=0
             fi
             cd /tmp/tapewt
             git add -A
@@ -131,11 +136,23 @@ jobs:
                 sleep 3
               done
               if [ "$pushed" = "0" ]; then
-                echo "PUSH FAILED after 4 attempts - this slice is lost when the job exits"
+                pushfail=$((pushfail + 1))
+                echo "PUSH FAILED after 4 attempts - this slice is lost when the job exits ($pushfail in a row)"
+              else
+                pushfail=0
               fi
             fi
             cd "$GITHUB_WORKSPACE"
             git worktree remove --force /tmp/tapewt 2>/dev/null || true
             [ "$mode" = "once" ] && break
+            # A recorder that captures nothing for five slices, or whose slices never
+            # reach the branch for three, is not recording. The run's colour is the only
+            # place anyone looks; the tape branch itself is not checked for age here
+            # because a quiet stretch can legitimately write nothing, and a guard that
+            # is either always wrong or never fires is worse than none.
+            if [ "$fail" -ge 5 ] || [ "$pushfail" -ge 3 ]; then
+              echo "STALL: $fail slices captured nothing in a row, $pushfail pushes lost in a row - exiting non-zero so the next run can start"
+              exit 1
+            fi
             sleep 5
           done
