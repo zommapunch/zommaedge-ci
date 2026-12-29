@@ -39,97 +39,55 @@ import urllib.request
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 API = "https://api.github.com"
 
-# The schedule: the DEPLOYED Worker's DUE table (see the note above ROWS).
-# Generated from the DEPLOYED worker (worker.js in production), not from the staged file: a row that
-# is not deployed yet must not be reported as a missed start. Regenerate after every deploy.
-ROWS = [
-    ["zommaedge-ci", "events-major-weekly.yml", "08:00", None, None, 1],
-    ["zommaedge-ci", "chart-alerts.yml", "08:50", None, None, None],
-    ["zommaedge-ci", "chart-alerts.yml", "11:00", None, None, None],
-    ["zommaedge-ci", "gex-push.yml", "09:14", None, None, None],
-    ["zommaedge-ci", "gex-push.yml", "11:30", None, None, None],
-    ["zommaedge-ci", "gex-push.yml", "14:50", None, None, None],
-    ["zommaedge-ci", "oi-chain.yml", "08:30", None, None, None],
-    ["zommaedge-ci", "oi-chain.yml", "09:14", None, None, None],
-    ["zommaedge-ci", "oi-chain.yml", "11:05", None, None, None],
-    ["zommaedge-ci", "oi-chain.yml", "12:55", None, None, None],
-    ["zommaedge-ci", "scan-data.yml", "18:15", None, None, None],
-    ["zommaedge-ci", "scan-data.yml", "21:00", None, None, None],
-    ["zommaedge-ci", "scan-alerts.yml", "19:15", None, None, None],
-    ["zommaedge-ci", "alerts-eod.yml", "19:20", None, None, None],
-    ["zommaedge-ci", "scan-alerts.yml", "21:20", None, None, None],
-    ["zommaedge-ci", "oi-chain.yml", "16:20", None, None, None],
-    ["zommaedge-ci", "oi-chain.yml", "19:30", None, None, None],
-    ["zommaedge-ci", "oi-chain.yml", "20:00", None, None, None],
-    ["zommaedge", "deliv-daily.yml", "18:00", None, None, None],
-    ["zommaedge", "deliv-daily.yml", "20:30", None, None, None],
-    ["zommaedge", "cash-daily.yml", "18:50", None, None, None],
-    ["zommaedge-ci", "const-daily.yml", "19:40", None, None, None],
-    ["zommaedge-ci", "mcx-quote.yml", "09:00", 15, "23:55", None],
-    ["zommaedge-ci", "mcx-quote.yml", "23:55", None, None, None],
-    ["zommaedge-ci", "contrib-live.yml", "09:05", None, None, None],
-    ["zommaedge-ci", "contrib-live.yml", "11:30", None, None, None],
-    ["zommaedge-ci", "contrib-live.yml", "15:10", None, None, None],
-    ["zommaedge-ci", "term-fast.yml", "09:05", None, None, None],
-    ["zommaedge-ci", "term-fast.yml", "11:00", None, None, None],
-    ["zommaedge-ci", "term-fast.yml", "12:50", None, None, None],
-    ["zommaedge-ci", "nifty-15s.yml", "09:15", None, None, None],
-    ["zommaedge-ci", "nifty-15s.yml", "12:55", None, None, None],
-    ["zommaedge-ci", "tape.yml", "09:05", None, None, None],
-    ["zommaedge-ci", "tape.yml", "12:50", None, None, None],
-    ["zommaedge-ci", "term-intraday.yml", "09:10", None, None, None],
-    ["zommaedge-ci", "term-intraday.yml", "11:05", None, None, None],
-    ["zommaedge-ci", "term-intraday.yml", "12:55", None, None, None],
-    ["zommaedge-ci", "job-health.yml", "08:35", None, None, None],
-    ["zommaedge-ci", "job-health.yml", "12:00", None, None, None],
-    ["zommaedge-ci", "job-health.yml", "14:30", None, None, None],
-    ["zommaedge-ci", "job-health.yml", "16:00", None, None, None],
-    ["zommaedge", "opt-snap.yml", "09:10", None, None, None],
-    ["zommaedge", "opt-snap.yml", "12:05", None, None, None],
-    ["zommaedge-ci", "term-intraday.yml", "12:50", None, None, None],
-    ["zommaedge-ci", "term-intraday.yml", "14:45", None, None, None],
-    ["zommaedge", "book-record.yml", "09:15", None, None, None],
-    ["zommaedge", "book-record.yml", "11:05", None, None, None],
-    ["zommaedge", "book-record.yml", "12:55", None, None, None],
-    ["zommaedge", "deliv-backfill.yml", "00:00", 15, "23:45", None],
-    ["zommaedge", "fii-daily.yml", "08:00", None, None, None],
-    ["zommaedge", "fii-daily.yml", "10:45", None, None, None],
-    ["zommaedge", "oi-alerts.yml", "09:20", None, None, None],
-    ["zommaedge", "oi-alerts.yml", "11:40", None, None, None],
-    ["zommaedge", "scan-daily.yml", "16:00", None, None, None],
-    ["zommaedge", "streaks-daily.yml", "16:15", None, None, None],
-    ["zommaedge", "streaks-daily.yml", "20:30", None, None, None],
-    ["zommaedge", "term-daily.yml", "07:00", None, None, None],
-    ["zommaedge", "term-daily.yml", "17:00", None, None, None],
-    ["zommaedge-ci", "term-topup.yml", "15:35", None, None, None],
-    ["zommaedge-ci", "term-topup.yml", "15:50", None, None, None],
-    ["zommaedge", "mf-ownership.yml", "08:15", None, None, None],
-    ["zommaedge", "mf-ownership.yml", "19:45", None, None, None],
-    ["zommaedge", "mtf-daily.yml", "19:15", None, None, None],
-    ["zommaedge", "mtf-daily.yml", "19:45", 30, "23:45", None],
-    ["zommaedge", "mtf-daily.yml", "00:15", 30, "01:15", None, "prev"],
-    ["zommaedge", "mtf-daily.yml", "01:45", None, None, None, "prev"],
-    ["zommaedge", "mtf-daily.yml", "02:00", None, None, None, "prev"],
-    ["zommaedge", "main-guard.yml", "21:30", None, None, None],
-    ["zommaedge", "opt-jpx.yml", "17:00", None, None, [1, 2, 3, 4, 5]],
-    ["zommaedge", "opt-cboe.yml", "07:00", None, None, [2, 3, 4, 5, 6]],
-    ["zommaedge", "cftc-weekly.yml", "02:45", None, None, [6]],
-    ["zommaedge", "oi-weekly.yml", "16:10", None, None, None],
-    ["zommaedge-ci", "flip-history.yml", "20:15", None, None, None],
-    ["zommaedge-ci", "flip-history.yml", "20:45", None, None, None],
-    # fund-daily: NSE posts a session's P/E file at about 09:25 IST the next morning, so the
-    # row runs 09:50 Mon-Fri and picks up the previous session's files. It moved there from
-    # 18:40 on 26 Dec for that reason. Not Saturday, and this list has to match the Worker's
-    # row: NSE publishes no Saturday P/E file (PE_191226 is 404 while the Sunday file
-    # PE_201226 exists and carries Friday's close), so a Saturday run finds nothing to read
-    # and exits 1. A Saturday in this list therefore asks for a start the Worker never makes,
-    # and every Monday check reports fund-daily missing for the Saturday before it.
-    ["zommaedge-ci", "fund-daily.yml", "09:50", None, None, [1, 2, 3, 4, 5]],
-]
+# The schedule: the DEPLOYED Worker's DUE table, generated - never hand-kept.
+#
+# scripts/gen_job_health_rows.mjs reads the Worker body that was deployed and writes
+# scripts/job_health_rows.json. This loads that file. A hand-kept copy of the schedule
+# goes stale on the next deploy, and the rows it misses are the newest ones - which is
+# how the 29 Dec 09:20 check came to report four slots that the Worker had correctly
+# skipped and one row (job-health 08:35) that had been moved the night before.
+#
+# If the file is missing the check refuses to run: judging an empty schedule would
+# print all-clear, which is worse than not running at all.
+ROWS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "job_health_rows.json")
 
-REPOS = {"zommaedge-ci": "zommapunch/zommaedge-ci", "zommaedge": "zommapunch/zommaedge"}
-TOKENS = {"zommaedge-ci": os.environ.get("GH_TOKEN_CI", ""),
-          "zommaedge": os.environ.get("GH_TOKEN_ZO", "")}
+# The repos this account has, by the key a row uses. LIVENESS below reads branches in
+# these, so they are known before the table is loaded; the table may add more.
+REPO_NAMES = {"zommaedge-ci": "zommapunch/zommaedge-ci",
+              "zommaedge": "zommapunch/zommaedge"}
+
+
+def load_rows():
+    """(rows, repos, generated_from, body_sha256, row_count) from the generated table."""
+    try:
+        with open(ROWS_PATH) as f:
+            doc = json.load(f)
+    except FileNotFoundError:
+        print("job_health_rows.json is missing: regenerate it with "
+              "gen_job_health_rows.mjs against the deployed Worker body. "
+              "Refusing to judge an empty schedule.", file=sys.stderr)
+        raise SystemExit(2)
+    rows, repos = [], dict(REPO_NAMES)
+    for r in doc.get("rows") or []:
+        key = r["repo_key"]
+        repos[key] = r["repo"]
+        dow = r.get("dows") or r.get("dow")
+        # [repo_key, workflow, ist, every, until, dow, "prev"|None, handover]
+        rows.append([key, r["workflow"], r["ist"], r.get("every"), r.get("until"), dow,
+                     "prev" if r.get("prev") else None, bool(r.get("handover"))])
+    if not rows:
+        print("job_health_rows.json has no rows: refusing to judge an empty schedule.",
+              file=sys.stderr)
+        raise SystemExit(2)
+    return (rows, repos, doc.get("generated_from", "?"),
+            doc.get("body_sha256", ""), doc.get("row_count", len(rows)))
+
+
+ROWS, REPOS, ROWS_SOURCE, ROWS_SHA, ROWS_COUNT = load_rows()
+# The token for each repo. A repo with no token here is reported as unchecked, not as
+# healthy: add its env var when a job moves to a repo this map does not know.
+TOKEN_ENV = {"zommaedge-ci": "GH_TOKEN_CI", "zommaedge": "GH_TOKEN_ZO"}
+TOKENS = {k: os.environ.get(v, "") for k, v in TOKEN_ENV.items()}
 TOLERANCE_MIN = 35          # how late a start may be and still count as that slot
 # Before this instant the Worker did not exist, so no slot is judged: every row
 # before it was started by hand or by GitHub's cron, and judging them would only
@@ -169,7 +127,7 @@ def hhmm(s):
 
 def slots_for(row, day):
     """Every expected start for one row on one IST calendar day."""
-    repo, wf, ist, every, until, dow = row
+    repo, wf, ist, every, until, dow = row[:6]
     if isinstance(dow, (list, tuple)):
         if day.isoweekday() not in dow:
             return []
@@ -478,6 +436,7 @@ def main():
 
     # One API call per (repo, workflow), then judge every slot against it.
     cache, missing, untested = {}, [], []
+    nj, nj_unreadable = {}, {}       # slots skipped because the other repo is unreadable
     days = []
     d = since.date()
     while d <= now.date():
@@ -521,25 +480,75 @@ def main():
                 if slot > now or slot < DEPLOYED_AT:
                     continue
                 hit = None
-                # A still-running loop only counts as the row's intent in place when
-                # the row is meant to cover the close. Tape's 09:05 run has a
-                # 330-minute cap and ends around 14:35, so it used to silence the
-                # 12:50 slot while never reaching the close - and the check printed
-                # all-clear. Rows that do cover the close keep the old behaviour.
-                covers_close = bool(row[7]) if len(row) > 7 else False
+                # The Worker skips a row when its workflow already has a run in progress
+                # (skip reason already_running), so a run created before the slot and
+                # still running at it IS this row's work being done - not a miss. That is
+                # the Worker's own rule and the checker has to agree with it, or every
+                # legitimate skip reads as an alarm: on 28 Dec it reported term-fast,
+                # term-intraday and contrib-live missing when a live run covered each slot.
+                #
+                # The exception is a handover row (dispatchWhileRunning): it asks for its
+                # own run, so an earlier live run does not satisfy it. tape 12:50 is the
+                # case that matters - the 09:05 run dies at 14:35 and the 12:50 run is
+                # what carries the tape to the close.
+                live_run_counts = not (len(row) > 7 and row[7])
                 for r in runs:
                     if slot <= r["created"] <= slot + tol:
                         hit = r
                         break
-                    if (covers_close and r["created"] < slot
+                    if (live_run_counts and r["created"] < slot
                             and (r["conclusion"] is None or r["updated"] > slot)):
                         hit = r
                         print(f"{slot.strftime('%H:%M')} satisfied by the "
                               f"{r['created'].astimezone(IST).strftime('%H:%M')} run still in progress")
                         break
+                # A row repointed to another repo mid-window still fired that day, just in
+                # the other repo. Without this, every repoint day reads as a dozen misses for
+                # the session before it: on 29 Dec the morning check would have reported the
+                # whole of Mon 28 Dec missing for the eighteen rows repointed the night
+                # before. The run is the row's intent either way; it says which repo it was
+                # found in, so a stray cron left in the old repo stays visible.
+                other_unreadable = []
+                if hit is None:
+                    for other_key in REPOS:
+                        if other_key == repo_key:
+                            continue
+                        okey = (other_key, wf)
+                        if okey not in cache:
+                            cache[okey] = runs_since(other_key, wf, since)
+                        other = cache[okey]
+                        if not isinstance(other, list):
+                            other_unreadable.append(other_key)
+                            continue
+                        for r in other:
+                            if slot <= r["created"] <= slot + tol or (
+                                    live_run_counts and r["created"] < slot
+                                    and (r["conclusion"] is None or r["updated"] > slot)):
+                                hit = r
+                                print(f"{slot.strftime('%H:%M')} found in "
+                                      f"{REPOS[other_key]}, not in {REPOS[repo_key]}: "
+                                      f"the row moved repos inside this window")
+                                break
+                        if hit is not None:
+                            break
+                if hit is None and other_unreadable:
+                    # Not judged, not called a miss: the row points at one repo and the
+                    # slot may have been served by the other, which cannot be read. An
+                    # alarm invented here is the failure mode this whole patch is about.
+                    nj.setdefault(f"{repo_key}/{wf}", []).append(slot)
+                    nj_unreadable[f"{repo_key}/{wf}"] = other_unreadable
+                    continue
                 if hit is None:
                     missing.append({"repo": repo_key, "workflow": wf,
                                     "slot": slot.strftime("%a %d %b %H:%M IST")})
+
+    # One line per workflow for the slots that could not be judged, not one per slot:
+    # deliv-backfill alone is 96 slots a day.
+    for k, slots in sorted(nj.items()):
+        others = ", ".join(REPOS[x] for x in nj_unreadable.get(k, []))
+        untested.append(f"{k}: {len(slots)} slot(s) not judged "
+                        f"({slots[0].strftime('%a %d %b %H:%M')} first) - the row moved "
+                        f"repos inside this window and {others} could not be read")
 
     # Collapse per workflow so a dead Worker reads as one line, not 174.
     by_wf = {}
@@ -560,7 +569,12 @@ def main():
             untested.append(holiday_note)
 
     lines = []
+    # Which deploy was judged, on every run - not only when something is missing. A stale
+    # table is invisible on a quiet morning, which is exactly when it goes stale.
+    judged_line = (f"schedule judged: {ROWS_COUNT} rows from {ROWS_SOURCE} "
+                   f"(body {ROWS_SHA[:12]})")
     if by_wf:
+        lines.append(judged_line)
         lines.append(f"dispatcher health (run level): {len(missing)} expected start(s) did not fire")
         for k in sorted(by_wf):
             slots = by_wf[k]
@@ -585,6 +599,7 @@ def main():
         lines.append("this is not 'all fine' - those pipelines are unmonitored until the read works again")
 
     if not lines:
+        lines.append(judged_line)
         span = f"{since.strftime('%a %d %b %H:%M IST')} to {now.strftime('%a %d %b %H:%M IST')}"
         if closed:
             lines.append(closed)
