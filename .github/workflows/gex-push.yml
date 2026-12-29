@@ -59,3 +59,26 @@ jobs:
             file) GEX_PUSH_DRY_RUN=1 python3 scripts/gex_push.py --loop ;;
             *)    python3 scripts/gex_push.py --loop ;;
           esac
+      - name: Did the branch move this session?
+        # The loop lives inside the script and cannot see the branch, so this is judged
+        # once, after it ends: a run that produced nothing is the book-record failure
+        # caught at the end instead of minutes into it. The in-loop counter belongs in
+        # the script and is not in it yet.
+        if: always()
+        run: |
+          now=$(TZ=Asia/Kolkata date +%H%M)
+          if [ "$now" -lt 0915 ] || [ "$now" -gt 1600 ]; then
+            echo "outside the session - the branch is not judged"
+            exit 0
+          fi
+          if ! git fetch -q --depth 1 origin live; then
+            echo "could not read live - not judged rather than assumed"
+            exit 1
+          fi
+          tip=$(git log -1 --format=%ct origin/live)
+          age=$(( ( $(date +%s) - tip ) / 60 ))
+          echo "live last moved $age min ago"
+          if [ "$age" -gt 20 ]; then
+            echo "STALL: live has not moved in $age minutes during the session - this run produced nothing"
+            exit 1
+          fi
