@@ -72,6 +72,7 @@ jobs:
               return now.weekday() <= 4 and OPEN <= now.hour * 60 + now.minute <= LAST
 
           pulls = bad = 0
+          streak = 0        # consecutive nonzero pulls
           gaps = 0
           prev_end = None
           while True:
@@ -88,6 +89,12 @@ jobs:
               pulls += 1
               if rc != 0:
                   bad += 1
+                  streak += 1
+              else:
+                  streak = 0
+              if streak >= 3:
+                  print("three consecutive pulls failed; stopping so the run goes red", flush=True)
+                  sys.exit(1)
               line = "pull %s took %.1fs rc=%d | pulls=%d nonzero=%d gaps=%d" % (
                   now.strftime("%H:%M:%S"), took, rc, pulls, bad, gaps)
               print(line, flush=True)
@@ -121,5 +128,77 @@ jobs:
                   break
               nxt = (time.time() // SPACING + 1) * SPACING
               time.sleep(max(1, nxt - time.time()))
-          print("done: pulls=%d nonzero=%d gaps=%d" % (pulls, bad, gaps), flush=True)
+          print("done: pulls=%d nonzero=%d gaps=%d streak=%d" % (pulls, bad, gaps, streak), flush=True)
+          if streak:
+              print("the last %d pull(s) failed; the run ends red rather than green" % streak, flush=True)
+              sys.exit(1)
+
+          # ---- the output check -------------------------------------------------
+          # The recorder pulls the chain on a timer whether or not anything trades, so a
+          # gap in the rows is the recorder and never a quiet market. That is the
+          # assumption this whole check rests on.
+          #
+          # Rows are stamped to the chain read's minute, not to the 15-second rhythm -
+          # the 15 seconds is a retry cadence. So the guard measures minutes between
+          # consecutive rows and compares them with the file's own cadence_min, which
+          # must also match the spacing the file actually shows. Neither the name nor
+          # the config gets to win by default: when they disagree, that IS the finding.
+          import json, glob
+          day = dt.datetime.now(IST).strftime("%Y-%m-%d")
+          files = sorted(glob.glob("oirec/%s/*.json" % day))
+          if not files:
+              print("no oirec file for %s - the recorder wrote nothing this session" % day, flush=True)
+              sys.exit(1)
+          problems = []
+          for path in files:
+              try:
+                  doc = json.load(open(path))
+              except Exception as exc:
+                  problems.append("%s unreadable: %s" % (path, exc))
+                  continue
+              snaps = doc.get("snaps") or []
+              cad = doc.get("cadence_min")
+              stamps = [x.get("t") for x in snaps if isinstance(x, dict) and x.get("t")]
+              mins = []
+              for t in stamps:
+                  try:
+                      h, m = t.split(":")[:2]
+                      mins.append(int(h) * 60 + int(m))
+                  except Exception:
+                      pass
+              gapsm = [b - a for a, b in zip(mins, mins[1:]) if b >= a]
+              if not gapsm:
+                  print("%s: %d row(s), no spacing to judge" % (path, len(snaps)), flush=True)
+                  continue
+              hist = {}
+              for g in gapsm:
+                  hist[g] = hist.get(g, 0) + 1
+              dominant = max(hist, key=lambda k: (hist[k], -k))
+              changes = [(stamps[i + 1], gapsm[i]) for i in range(len(gapsm))
+                         if gapsm[i] != dominant]
+              print("%s: %d rows, cadence_min=%s, dominant gap=%d min, histogram=%s"
+                    % (path, len(snaps), cad, dominant, sorted(hist.items())), flush=True)
+              # Reported, not enforced: a spacing change is only legitimate next to a run
+              # start, and this job cannot see the other runs' start times without an API
+              # call of its own. So it says where the spacing changes and how fast, and a
+              # reader (or job_health) can put it next to the run list.
+              if changes:
+                  print("%s: spacing changes at %s (see the run list for a start near each)"
+                        % (path, ", ".join("%s->%dmin" % (t, g) for t, g in changes[:6])), flush=True)
+              if isinstance(cad, int) and cad > 0:
+                  if dominant != cad:
+                      problems.append("%s: cadence_min says %d but the rows are %d minutes apart"
+                                      % (path, cad, dominant))
+                  limit = cad + 2
+                  worst = max(gapsm)
+                  if worst > limit:
+                      problems.append("%s: a %d-minute gap with cadence_min %d (limit %d) - the recorder stopped"
+                                      % (path, worst, cad, limit))
+              else:
+                  problems.append("%s: no usable cadence_min to judge against" % path)
+          if problems:
+              for p in problems:
+                  print("OUTPUT CHECK: " + p, flush=True)
+              sys.exit(1)
+          print("output check ok: every oirec file's spacing matches its own cadence_min", flush=True)
           PY
