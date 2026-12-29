@@ -568,13 +568,13 @@ def main():
         if holiday_note:            # missing or unreadable calendar: judged, but say so
             untested.append(holiday_note)
 
-    lines = []
     # Which deploy was judged, on every run - not only when something is missing. A stale
-    # table is invisible on a quiet morning, which is exactly when it goes stale.
+    # table is invisible on a quiet morning, which is exactly when it goes stale, and an
+    # alarm run is the one where you most need to know which table judged it.
     judged_line = (f"schedule judged: {ROWS_COUNT} rows from {ROWS_SOURCE} "
                    f"(body {ROWS_SHA[:12]})")
+    lines = [judged_line]
     if by_wf:
-        lines.append(judged_line)
         lines.append(f"dispatcher health (run level): {len(missing)} expected start(s) did not fire")
         for k in sorted(by_wf):
             slots = by_wf[k]
@@ -598,8 +598,7 @@ def main():
             lines.append(f"- {b['branch']} ({b['writer']}): {b['error']}")
         lines.append("this is not 'all fine' - those pipelines are unmonitored until the read works again")
 
-    if not lines:
-        lines.append(judged_line)
+    if len(lines) == 1:            # the judged line and nothing else to say
         span = f"{since.strftime('%a %d %b %H:%M IST')} to {now.strftime('%a %d %b %H:%M IST')}"
         if closed:
             lines.append(closed)
