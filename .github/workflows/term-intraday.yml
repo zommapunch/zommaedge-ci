@@ -50,24 +50,57 @@ jobs:
           if [ "$remain" -gt "$cap" ]; then remain=$cap; fi
           if [ "$remain" -le 0 ]; then echo "after the close - nothing to fetch"; exit 0; fi
           deadline=$((SECONDS + remain))
+          fail=0        # consecutive cycles where every fetch failed
+          unpushed=0    # consecutive commits the term branch never received
           while [ "$SECONDS" -lt "$deadline" ]; do
             git fetch -q origin term || true
             git worktree remove --force /tmp/termwt 2>/dev/null || true
             rm -rf /tmp/termwt
             git worktree add -q -B term /tmp/termwt origin/term
-            python3 scripts/term_fetch.py --dir . --out /tmp/termwt --interval i --no-symbols --workers 6 \
-              || echo "15m fetch failed; keeping the previous bars"
-            python3 scripts/term_fetch.py --dir . --out /tmp/termwt --interval s --no-symbols --workers 6 \
-              || echo "5m fetch failed; keeping the previous bars"
+            ok=0
+            if python3 scripts/term_fetch.py --dir . --out /tmp/termwt --interval i --no-symbols --workers 6; then
+              ok=1
+            else
+              echo "15m fetch failed; keeping the previous bars"
+            fi
+            if python3 scripts/term_fetch.py --dir . --out /tmp/termwt --interval s --no-symbols --workers 6; then
+              ok=1
+            else
+              echo "5m fetch failed; keeping the previous bars"
+            fi
             python3 scripts/news_fetch.py --out /tmp/termwt --workers 6 \
               || echo "news fetch failed; keeping the previous items"
+            # A cycle counts as a failure only when the bars it exists to produce both
+            # failed. News is allowed to fail on its own without failing the cycle.
+            if [ "$ok" = "1" ]; then fail=0; else fail=$((fail + 1)); echo "both bar fetches failed ($fail in a row)"; fi
             cd /tmp/termwt
             git add -A
             if git diff --cached --quiet; then
               echo "no change"
             else
               git commit -q -m "Terminal 15m bars $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-              git push -q -f origin term || echo "push failed; next cycle retries"
+              # The branch, not the local worktree: bars written here and never pushed
+              # are the book-record failure - the loop keeps working, the branch stops
+              # moving, and nothing local notices. git push does not move the remote ref
+              # here, so ask the remote what it holds.
+              if git push -q -f origin term; then
+                head=$(git rev-parse HEAD)
+                remote=$(git ls-remote origin refs/heads/term | cut -f1)
+                if [ "$remote" = "$head" ]; then
+                  unpushed=0
+                else
+                  unpushed=$((unpushed + 1))
+                  echo "pushed $head but term holds $remote ($unpushed in a row)"
+                fi
+              else
+                unpushed=$((unpushed + 1))
+                echo "push failed ($unpushed in a row); next cycle retries"
+              fi
+            fi
+            # Three cycles is 45 minutes of a job whose whole purpose is a file every 15.
+            if [ "$fail" -ge 3 ] || [ "$unpushed" -ge 2 ]; then
+              echo "STALL: $fail cycles with both bar fetches failed, $unpushed commits the branch never received - exiting non-zero so the next run can start"
+              exit 1
             fi
             cd "$GITHUB_WORKSPACE"
             git worktree remove --force /tmp/termwt 2>/dev/null || true
