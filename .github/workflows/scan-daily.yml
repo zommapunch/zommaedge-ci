@@ -8,12 +8,17 @@ name: Zomma Scanner sheet
 # github pr").
 #
 # Starts:
-#   - 16:00 is the Cloudflare dispatcher Worker's row, as before. By then
-#     scan/data.json carries the session, so that start draws and sends.
-#   - The three crons here cover the slots the dispatcher does not own. 04:00
-#     and 08:00 send the newest published sheet without redrawing - before the
-#     open there is no new session to draw. 20:00 redraws, so the IV and OI
-#     sections have the evening bhavcopy behind them, then sends.
+#   - The Cloudflare dispatcher Worker owns 16:00 and 20:15. By 20:15
+#     scan/data.json carries the session - today's bhavcopy cache landed at
+#     18:16 and the scanner columns at 18:18 - so that start draws and sends.
+#   - The two crons here cover the slots the dispatcher does not own. 04:00
+#     and 08:00 send the newest published sheet without redrawing: before the
+#     open there is no new session to draw.
+#   - The 20:00 cron was removed on 29 Dec. It was not redundancy for the
+#     Worker's row: GitHub cron fires late, and on the last three sessions it
+#     landed 22:54-23:08 IST, so it drew a second sheet for the same session at
+#     an hour nobody was watching, and "which run made this sheet" stopped
+#     having an answer. The Worker's row is the only evening start.
 #
 # Two guards, both of which this job needs:
 #   - a weekend or an NSE holiday runs nothing. On 25 Dec a run drew 24 Dec
@@ -25,7 +30,8 @@ on:
   schedule:
     - cron: "30 22 * * 0-4"   # 04:00 IST, Mon-Fri
     - cron: "30 2 * * 1-5"    # 08:00 IST, Mon-Fri
-    - cron: "30 14 * * 1-5"   # 20:00 IST, Mon-Fri
+    # no 20:00 IST cron: the dispatcher Worker owns 20:15, and a cron that fires
+    # two to three hours late drew a duplicate sheet for the same session.
   workflow_dispatch:
     inputs:
       mode:
@@ -101,16 +107,22 @@ jobs:
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
 
       - name: Draw the sheet
+        id: draw
         if: steps.slot.outputs.run == 'yes' && steps.slot.outputs.draw == 'yes'
         run: |
           set -uo pipefail
           # A refusal here is a correct answer, not a crash: scan_sheet.py will
-          # not stamp today's date on a session the scan data has not built yet,
-          # so the send below falls back to the newest published sheet.
+          # not stamp today's date on a session the scan data has not built yet
+          # (it reads scan/data.json's asof and refuses on a mismatch). The
+          # refusal has to leave a line the health check can require, and the
+          # send below has to know it drew nothing: an evening start with no
+          # sheet of today's has nothing to send.
           if python3 scripts/scan_sheet.py --out /tmp/scans --date "$(TZ=Asia/Kolkata date +%F)"; then
             echo "drew the $(TZ=Asia/Kolkata date +%F) sheet"
+            echo "drew=yes" >> "$GITHUB_OUTPUT"
           else
-            echo "no sheet drawn - the scan data is not on today's session yet"
+            echo "nothing to publish: no sheet drawn - the scan data is not on today's session yet"
+            echo "drew=no" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publish to the scans branch, keeping the last 120 sessions
@@ -159,20 +171,41 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         run: |
           set -euo pipefail
+          # An evening start (16:00, 20:15) that drew nothing has no sheet of
+          # today's to send. Falling back to the newest published one sent
+          # yesterday's sheet under tonight's slot, and when that fallback hit an
+          # HTTP error the run went red with no output at all (16:00 on 29 Dec,
+          # exit 22) - a correct no-op reported as a mystery failure. Say it and
+          # stop; the draw step already printed why.
+          if [ "${{ steps.slot.outputs.draw }}" = "yes" ] && [ "${{ steps.draw.outputs.drew }}" != "yes" ]; then
+            echo "nothing to publish: the draw refused, so there is no sheet for $(TZ=Asia/Kolkata date +%F) to send"
+            exit 0
+          fi
           DATE=""; FILE=""
           if [ -f /tmp/scans/index.json ]; then
             DATE=$(python3 -c "import json;print(json.load(open('/tmp/scans/index.json'))['date'])")
             FILE="/tmp/scans/${DATE}.png"
           fi
           if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
-            # No draw in this run (04:00 and 08:00, or a draw that refused): send
-            # the newest sheet that is published.
+            # No draw in this run (04:00 and 08:00): send the newest sheet that is
+            # published. A failure here is a real failure, so it names the URL and
+            # the status instead of dying silently under curl -f.
             mkdir -p /tmp/prev
-            curl -sf -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github.raw" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/index.json?ref=scans" -o /tmp/prev/index.json
+            U1="https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/index.json?ref=scans"
+            C1=$(curl -s -o /tmp/prev/index.json -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github.raw" "$U1" || echo 000)
+            if [ "$C1" != "200" ]; then
+              echo "cannot read the newest published sheet: GET $U1 returned HTTP $C1"
+              exit 1
+            fi
             DATE=$(python3 -c "import json;print(json.load(open('/tmp/prev/index.json'))['date'])")
-            curl -sf -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github.raw" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/${DATE}.png?ref=scans" -o "/tmp/prev/${DATE}.png"
+            U2="https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/${DATE}.png?ref=scans"
+            C2=$(curl -s -o "/tmp/prev/${DATE}.png" -w '%{http_code}' -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github.raw" "$U2" || echo 000)
+            if [ "$C2" != "200" ]; then
+              echo "index.json points at ${DATE} but GET $U2 returned HTTP $C2 - nothing sent"
+              exit 1
+            fi
             FILE="/tmp/prev/${DATE}.png"
           fi
           DRY=""
