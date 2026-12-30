@@ -166,7 +166,7 @@ jobs:
           git commit -q -m "Zomma Scanner sheet $(date -u +%F)" || echo "nothing to publish"
           git push origin scans
 
-          - name: Publish the sheet's lists to scans/lists.json
+      - name: Publish the sheet's lists to scans/lists.json
         if: steps.slot.outputs.run == 'yes' && steps.slot.outputs.draw == 'yes' && steps.slot.outputs.mode != 'dry'
         run: |
           set -euo pipefail
@@ -190,7 +190,7 @@ jobs:
           done
           echo "could not push scans/lists.json after 4 attempts"; exit 1
 
-  - name: Send the sheet to his Telegram
+      - name: Send the sheet to his Telegram
         if: steps.slot.outputs.run == 'yes'
         env:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
