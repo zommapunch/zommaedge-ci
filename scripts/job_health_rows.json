@@ -1,8 +1,8 @@
 {
- "generated_from": "worker.next35.js",
- "generated_at": "2026-12-29T03:54:53.870Z",
- "body_sha256": "d1d0e942707057df43fc9cf570d1e10a8d71088fc203782d0a1796796f4992a3",
- "row_count": 80,
+ "generated_from": "due-next39-40a646ac.js",
+ "generated_at": "2026-12-30T03:20:27.308Z",
+ "body_sha256": "954c0c3852e22171666f57ecd5e21dce499e6e1803dc1969ed70a8395694de6a",
+ "row_count": 82,
  "rows": [
   {
    "repo": "zommapunch/zommaedge-ci",
@@ -13,6 +13,7 @@
    "until": null,
    "dow": 1,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -26,6 +27,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -39,6 +41,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -52,6 +55,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -65,6 +69,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -78,6 +83,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -91,6 +97,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -104,6 +111,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -117,6 +125,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -130,6 +139,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -143,6 +153,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -156,6 +167,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -169,6 +181,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -182,6 +195,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -195,6 +209,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -208,6 +223,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -221,6 +237,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -234,6 +251,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -247,6 +265,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -260,6 +279,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -273,6 +293,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -286,6 +307,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -299,6 +321,7 @@
    "until": "23:55",
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -312,6 +335,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -325,6 +349,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -338,6 +363,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -351,6 +377,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -364,6 +391,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -377,6 +405,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -390,6 +419,35 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
+   "prev": false,
+   "handover": false,
+   "always": false
+  },
+  {
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "oirec.yml",
+   "ist": "09:15",
+   "every": null,
+   "until": null,
+   "dow": null,
+   "dows": null,
+   "dom": null,
+   "prev": false,
+   "handover": false,
+   "always": false
+  },
+  {
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "oirec.yml",
+   "ist": "12:55",
+   "every": null,
+   "until": null,
+   "dow": null,
+   "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -403,6 +461,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -416,6 +475,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": true,
    "always": false
@@ -429,6 +489,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -442,6 +503,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -455,6 +517,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -468,6 +531,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -481,6 +545,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -494,6 +559,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -507,6 +573,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -520,6 +587,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -533,6 +601,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -546,6 +615,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -559,6 +629,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -572,6 +643,7 @@
    "until": "23:45",
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": true
@@ -585,6 +657,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -598,6 +671,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -611,6 +685,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -624,6 +699,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -637,6 +713,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -650,6 +727,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -663,6 +741,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -676,6 +755,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -689,6 +769,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -702,6 +783,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -715,6 +797,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -728,6 +811,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -741,6 +825,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -754,6 +839,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -767,6 +853,7 @@
    "until": "23:45",
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -780,6 +867,7 @@
    "until": "01:15",
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": true,
    "handover": false,
    "always": false
@@ -793,6 +881,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": true,
    "handover": false,
    "always": false
@@ -806,6 +895,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": true,
    "handover": false,
    "always": false
@@ -819,6 +909,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": true
@@ -838,6 +929,7 @@
     4,
     5
    ],
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": true
@@ -857,6 +949,7 @@
     5,
     6
    ],
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": true
@@ -872,6 +965,7 @@
    "dows": [
     6
    ],
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": true
@@ -885,6 +979,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -898,6 +993,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -911,6 +1007,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -930,6 +1027,7 @@
     4,
     5
    ],
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -943,6 +1041,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -956,6 +1055,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -969,6 +1069,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -982,6 +1083,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -995,6 +1097,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -1008,6 +1111,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -1021,6 +1125,7 @@
    "until": null,
    "dow": null,
    "dows": null,
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
@@ -1028,28 +1133,30 @@
   {
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
-   "workflow": "oirec.yml",
-   "ist": "09:15",
+   "workflow": "scan-yahoo-splits-ath.yml",
+   "ist": "09:00",
    "every": null,
-   "until": "15:35",
+   "until": null,
    "dow": null,
    "dows": null,
+   "dom": 1,
    "prev": false,
    "handover": false,
-   "always": false
+   "always": true
   },
   {
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
-   "workflow": "oirec.yml",
-   "ist": "12:55",
+   "workflow": "scan-yahoo-fund-hist.yml",
+   "ist": "09:00",
    "every": null,
-   "until": "15:35",
+   "until": null,
    "dow": null,
    "dows": null,
+   "dom": 2,
    "prev": false,
    "handover": false,
-   "always": false
+   "always": true
   },
   {
    "repo": "zommapunch/zommaedge-ci",
@@ -1059,34 +1166,17 @@
    "every": null,
    "until": null,
    "dow": null,
-   "dows": null,
+   "dows": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "dom": null,
    "prev": false,
    "handover": false,
    "always": false
   }
- ],
- "added_by_hand": {
-  "at": "2026-12-29T22:50+05:30",
-  "why": "The deployed Worker body gained oirec.yml (09:15, 12:55, mustReach 15:35) and option-premium-refresh.yml (20:50) after this table was generated (body d1d0e942, generated 2026-12-29T03:54Z), so a missed start for either would have been silent - and oirec's first start is the next trading morning. These three rows were added by hand because the deployed worker.next35.js body is not readable from here; regenerate with gen_job_health_rows.mjs against the current body at the next deploy and this field goes away.",
-  "rows": [
-   [
-    "oirec.yml",
-    "09:15"
-   ],
-   [
-    "oirec.yml",
-    "12:55"
-   ],
-   [
-    "option-premium-refresh.yml",
-    "20:50"
-   ]
-  ]
- },
- "reconciled_by_hand": {
-  "at": "2026-12-30T08:50+05:30",
-  "why": "main's 08:46 diff, from the Worker owner against the live table: nifty-15s.yml 09:15 and 12:55 are gone; scan-iv.yml 16:05 is gone; scan-daily.yml moved 16:00 -> 20:15 and the new slot was unwatched. Applied to this file so tonight's 16:20 read does not report two rows we removed on purpose and miss the one that matters. The two monthly Yahoo sweeps (09:00 on the 1st and 2nd) are NOT added: main asked for them to be confirmed first, and 80 + 2 = the 82 rows the deployed worker.next39.js has. Regenerate from the deployed body and delete this field when the body is in hand.",
-  "rows_before": 83,
-  "rows_after": 80
- }
+ ]
 }
