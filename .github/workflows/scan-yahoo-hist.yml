@@ -1,0 +1,106 @@
+# The wide scanner universe needs Yahoo for the parts the bhavcopy cannot give: split and bonus
+# events, the all-time high behind every name, fundamentals, and history older than the cache.
+# That is about 2,800 names an endpoint, so it runs as separate jobs on the 1st and 2nd rather
+# than one long job: a single job that dies at its timeout leaves no way to tell which names
+# were fetched, and a monthly job that fails quietly is the failure this repo keeps paying for.
+#
+# This half is the deep history: weekly and monthly bars older than the thirteen-month bhavcopy
+# cache, which is what a 200-week or 200-month window needs. It was split out of
+# scan-yahoo-fund-hist.yml on 30 Dec 2026. On that job the fundamentals took 23 minutes of a
+# 55-minute box, and the history half managed 1,659 of 2,828 names before the box closed - about
+# 52 names a minute, so the full universe needs 55 to 60 minutes on its own. Hence a separate
+# file with a 90-minute box.
+#
+# It writes to the `scan` branch, not to main: see the commit step for why (the 25 MiB per-file
+# limit and the 37-minute deploy outage of 30 Dec).
+#
+# A partial scan/hist.json is untidy, not live. scan_build.py's stitch() opens that file and
+# takes .rows only - a missing built key cannot reach it - and a file that does not parse makes
+# it print "hist unreadable" and carry on with the bhavcopy unstitched. A name absent from rows
+# simply gets no Yahoo tail, which is the state every name was in before the sweep. The one
+# built stamp the build does enforce is scan/ath.json's, checked against every split inside the
+# window, and that is the other job's file.
+#
+# Each job paces its requests (Yahoo is also the source of the live NIFTY price, so a burst
+# here is a burst on the page he watches), stops on the first sign of throttling rather than
+# pushing through, writes what it got, and says in its own output how many names got a value.
+
+name: Scanner Yahoo - deep history
+
+on:
+  # Dispatch only. The Cloudflare dispatcher owns the timing with a DUE row: a monthly job on
+  # this repo cannot rely on a scheduled minute firing, so there is no schedule block here.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan-yahoo-hist
+  cancel-in-progress: false
+
+jobs:
+  hist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Weekly and monthly history, every EQ name
+        run: python3 scripts/scan_hist_fetch.py --universe scan/universe.json --out scan/hist.json --refresh --pace 0.4
+
+      - name: What this job got
+        if: always()
+        run: |
+          python3 - <<'EOF'
+          import json
+          try:
+              d = json.load(open("scan/hist.json"))
+          except Exception as e:
+              print("history: unreadable:", e)
+          else:
+              rows = d.get("rows") or {}
+              print("history: %d names with a value, %d without, built %s"
+                    % (len(rows), len(d.get("missing") or []), d.get("built")))
+          EOF
+
+      # Runs even when the fetch stopped early: a partial month must still leave the data it
+      # did fetch. It commits to the `scan` branch, NOT to main. main is the Pages source, and
+      # Pages rejects any single file over 25 MiB: on 30 Dec a 35 MB scan/hist.json on main
+      # failed every deploy from 11:34 to 12:11. A full wide history is about 93 MB, so it can
+      # never live on main. The `scan` branch is not in the build loop (that bakes "scans",
+      # plural, the A4 sheets), so a file there never enters the deployment. scan-data.yml
+      # fetches it back with "git show origin/scan:hist.json > scan/hist.json" before it runs
+      # scan_build.py, and stitch() already falls back to the bhavcopy alone if it is missing.
+      - name: Commit to the scan branch
+        if: always()
+        run: |
+          git config user.name "scan-bot"
+          git config user.email "actions@users.noreply.github.com"
+          if [ ! -f scan/hist.json ]; then echo "scan/hist.json does not exist - nothing to commit"; exit 0; fi
+          git fetch -q origin scan
+          rm -rf /tmp/scanout
+          git worktree add -q -B scan-out /tmp/scanout origin/scan
+          cp scan/hist.json /tmp/scanout/hist.json
+          cd /tmp/scanout
+          git add hist.json
+          if git diff --cached --quiet; then
+            echo "hist.json unchanged on the scan branch"
+            exit 0
+          fi
+          git commit -q -m "Scanner deep history, wide universe $(date -u +%FT%TZ)"
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin scan || git rebase --abort 2>/dev/null || true
+            if git push -q origin HEAD:scan; then echo "pushed to scan on attempt $i"; break; fi
+            echo "push attempt $i failed"
+            sleep $((i * 5))
+            if [ "$i" = "4" ]; then echo "could not push hist.json to the scan branch after 4 attempts"; exit 1; fi
+          done
