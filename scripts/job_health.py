@@ -110,7 +110,8 @@ def load_rows():
         dow = r.get("dows") or r.get("dow")
         # [repo_key, workflow, ist, every, until, dow, "prev"|None, handover]
         rows.append([key, r["workflow"], r["ist"], r.get("every"), r.get("until"), dow,
-                     "prev" if r.get("prev") else None, bool(r.get("handover"))])
+                     "prev" if r.get("prev") else None, bool(r.get("handover")),
+                     r.get("dom")])
     if not rows:
         print("job_health_rows.json has no rows: refusing to judge an empty schedule.",
               file=sys.stderr)
@@ -176,6 +177,17 @@ def hhmm(s):
 def slots_for(row, day):
     """Every expected start for one row on one IST calendar day."""
     repo, wf, ist, every, until, dow = row[:6]
+    dom = row[8] if len(row) > 8 else None
+    if dom:
+        # A monthly row (the two Yahoo sweeps, on the 1st and the 2nd). The Worker fires
+        # it on that day of the month, weekend or not - always:true in the table. Judged
+        # as an every-weekday row it would be reported missing every morning that is not
+        # that day, which is a false alarm on the channel that has to stay trustworthy.
+        try:
+            return [dt.datetime(day.year, day.month, day.day, *hhmm(ist), tzinfo=IST)] \
+                if day.day == int(dom) else []
+        except (TypeError, ValueError):
+            pass
     if isinstance(dow, (list, tuple)):
         if day.isoweekday() not in dow:
             return []
