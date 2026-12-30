@@ -57,8 +57,12 @@ jobs:
 
           # 1) the branch copy the bot reads
           cp /tmp/streaks.json /tmp/dwt/streaks.json
+          # the month file streaks_fetch.py appends to: without this the branch copy
+          # is the only trace of a session and the history never leaves the runner
+          if [ -d /tmp/streaks-history ]; then cp -r /tmp/streaks-history /tmp/dwt/streaks-history; fi
           cd /tmp/dwt
           git add streaks.json
+          if [ -d streaks-history ]; then git add streaks-history; fi
           if git diff --cached --quiet; then
             echo "branch copy unchanged"
           else
