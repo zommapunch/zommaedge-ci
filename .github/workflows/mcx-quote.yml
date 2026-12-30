@@ -22,6 +22,10 @@ on:
         description: "test = fetch and print, do not commit"
         required: false
         default: "live"
+      slot:
+        description: "intended MCX slot in IST, YYYY-MM-DDTHH:MM; required for live runs"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -40,6 +44,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Validate run mode and intended MCX slot
+        env:
+          MODE: ${{ inputs.mode }}
+          SLOT: ${{ inputs.slot }}
+        run: python3 scripts/mcx_receipt.py validate --mode "${MODE:-live}" --slot "${SLOT:-}"
 
       - name: Install fetcher dependencies
         run: pip install --quiet curl_cffi
@@ -61,6 +71,7 @@ jobs:
         if: ${{ inputs.mode != 'test' }}
         env:
           ZO: ${{ secrets.ZO_TOKEN }}
+          SLOT: ${{ inputs.slot }}
         run: |
           set -euo pipefail
           git clone -q --depth 1 --single-branch --branch mcx \
@@ -70,17 +81,25 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           cp /tmp/mcx.json mcx.json
           if git diff --quiet -- mcx.json; then
-            echo "no change"
+            note="no change"
+          else
+            note="wrote mcx.json"
+            git add mcx.json
+          fi
+          python3 "$GITHUB_WORKSPACE/scripts/mcx_receipt.py" write \
+            --path receipts.json --slot "$SLOT" --run-id "$GITHUB_RUN_ID" --note "$note"
+          git add receipts.json
+          if git diff --cached --quiet; then
+            echo "nothing to commit; receipt already matches this run"
             exit 0
           fi
-          git add mcx.json
-          git commit -q -m "MCX quote snapshot $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git commit -q -m "MCX receipt $SLOT (run $GITHUB_RUN_ID)"
           if git push -q origin HEAD:mcx; then
-            echo "pushed"
+            echo "pushed receipt for $SLOT ($note)"
             exit 0
           fi
           echo "push rejected, rebasing onto origin/mcx"
           git fetch -q --unshallow origin mcx || git fetch -q origin mcx
           git rebase -q origin/mcx
           git push -q origin HEAD:mcx
-          echo "pushed after rebase"
+          echo "pushed receipt for $SLOT after rebase ($note)"
