@@ -1,0 +1,76 @@
+name: FII / DII push
+
+# Posts the FII/DII line to his Telegram chat at 08:00 IST, built from the same
+# scripts/push_fiidii.py the page uses. No hand on it: the body goes out with the
+# bot token, and the receipt on the alerts branch (message_id, session, builder
+# exit) is what proves it landed rather than that a call returned 200.
+#
+# Starter: the Cloudflare dispatcher Worker is the intended one, like every other
+# job here. The cron below is best-effort only - GitHub's scheduler drifts on this
+# repo - and the script refuses to post outside 07:30-09:30 IST, so a drifted fire
+# is a no-op with a receipt rather than a FII/DII line at eleven in the morning.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 2 * * 1-5'   # 08:00 IST, best-effort; the Worker row is the real starter
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fiidii-push
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and post the line
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          printf '%s' "${{ secrets.ZO_TOKEN }}" > /tmp/ghtok
+          chmod 600 /tmp/ghtok
+          export GH_TOKEN_FILE=/tmp/ghtok
+          export RECEIPT_OUT=/tmp/fiidii-receipt.json
+          python3 scripts/push_fiidii_post.py
+      - name: Leave the receipt on the alerts branch
+        if: always()
+        run: |
+          git config user.name "fii-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin alerts || true
+          rm -rf /tmp/awt
+          git worktree add -q -B alerts /tmp/awt origin/alerts || exit 0
+          day=$(TZ=Asia/Kolkata date +%F)
+          if [ -f /tmp/fiidii-receipt.json ]; then
+            cp /tmp/fiidii-receipt.json "/tmp/awt/push-fiidii-$day.json"
+          else
+            printf '{"date":"%s","ok":false,"why":"no receipt written"}\n' "$day" > "/tmp/awt/push-fiidii-$day.json"
+          fi
+          cd /tmp/awt
+          git add -A
+          if git diff --cached --quiet; then
+            echo "receipt unchanged"
+            exit 0
+          fi
+          git commit -q -m "fiidii push receipt $day"
+          for i in 1 2 3; do
+            git pull -q --rebase --autostash origin alerts || true
+            if git push -q origin alerts; then echo "receipt pushed"; exit 0; fi
+            sleep $((i * 3))
+          done
+          echo "could not push the receipt; the sweep will see the last one"
