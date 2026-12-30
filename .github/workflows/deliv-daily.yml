@@ -47,7 +47,9 @@ jobs:
           python3 scripts/deals_fetch.py --out /tmp/dwt
           python3 scripts/signals_fetch.py --out /tmp/dwt
           cd /tmp/dwt
-          git add -A
+          # explicit paths only: -A committed whatever else was staged in this worktree,
+          # which is how the 08:17 delivery commit carried another writer's files.
+          git add screener.json leaders.json deals.json signals.json d
           if git diff --cached --quiet; then
             echo "no change"
           else
