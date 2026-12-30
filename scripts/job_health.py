@@ -129,6 +129,11 @@ TOLERANCE_MIN = 35          # how late a start may be and still count as that sl
 # missing in its home repo is a MISS, not an unjudged slot - otherwise one unreadable
 # repo would mask every real miss, which is the blind-watchdog failure again.
 MIGRATED_AT = dt.datetime(2026, 12, 29, 17, 15, tzinfo=dt.timezone.utc)
+# An unjudged slot older than this is history, not a page (main, 30 Dec 06:01: "do not
+# alarm at all for unjudged slots older than 24 hours ... they do not need a person").
+# It is still counted and named on a quiet line, so a slot that cannot be judged is
+# never invisible - it just does not wake anyone up.
+HISTORY_HOURS = 24
 # Before this instant the Worker did not exist, so no slot is judged: every row
 # before it was started by hand or by GitHub's cron, and judging them would only
 # fill the first alarm with history.
@@ -236,15 +241,43 @@ def reason(e):
         return ""
 
 
-def note_blind(blind_repos, repo_key, wf, error):
-    """Record that a row's home repo could not be read: an alarm state, not a skip."""
+def blind_entry(blind_repos, repo_key, error):
     b = blind_repos.setdefault(repo_key, {"repo": REPOS.get(repo_key, repo_key),
                                           "error": error or "unreadable",
-                                          "workflows": set(), "slots": 0})
+                                          "home_rows": set(),   # rows homed there: every slot unjudged now
+                                          "fallback": set(),    # rows whose pre-migration slot is unjudged
+                                          "recent": set(),      # slot keys inside HISTORY_HOURS
+                                          "old": set()})        # slot keys older than that: quiet
+    if error and (not b.get("error") or b["error"] == "unreadable"):
+        b["error"] = error
+    return b
+
+
+def note_blind(blind_repos, repo_key, wf, error):
+    """A row's HOME repo could not be read: that row is unjudged right now.
+
+    This is an alarm state, not a skip: there is no history to file it under, because
+    every slot of that row is unjudged today.
+    """
+    b = blind_entry(blind_repos, repo_key, error)
     if wf:
-        b["workflows"].add(wf)
-    if not b.get("error") or b["error"] == "unreadable":
-        b["error"] = error or b["error"]
+        b["home_rows"].add(wf)
+
+
+def note_blind_slots(blind_repos, repo_key, wf, error, slots, now):
+    """Slots a row's own repo did not fire, which the OTHER repo may have served.
+
+    The other repo is only consulted for slots before MIGRATED_AT, so these are always
+    pre-migration slots. Older than HISTORY_HOURS they are history: counted and named,
+    never alarmed. A slot inside the window is a real "I cannot tell", and it alarms.
+    """
+    b = blind_entry(blind_repos, repo_key, error)
+    if wf:
+        b["fallback"].add(wf)
+    cutoff = now - dt.timedelta(hours=HISTORY_HOURS)
+    for s in slots:
+        key = f"{wf}@{s.strftime('%a %d %b %H:%M')}"
+        (b["recent"] if s >= cutoff else b["old"]).add(key)
 
 
 def runs_since(repo_key, wf, since):
@@ -649,8 +682,7 @@ def main():
     # could not be read: the same unreadable-repo alarm, counted, never a quiet skip.
     for k, slots in sorted(nj.items()):
         for other_key, err in nj_unreadable.get(k, []):
-            note_blind(blind_repos, other_key, k.split("/", 1)[1], err)
-            blind_repos[other_key]["slots"] += len(slots)
+            note_blind_slots(blind_repos, other_key, k.split("/", 1)[1], err, slots, now)
 
     # Collapse per workflow so a dead Worker reads as one line, not 174.
     by_wf = {}
@@ -675,18 +707,39 @@ def main():
     # alarm run is the one where you most need to know which table judged it.
     judged_line = (f"schedule judged: {ROWS_COUNT} rows from {ROWS_SOURCE} "
                    f"(body {ROWS_SHA[:12]})")
+    # The alarm-level blind state: a row homed in a repo that cannot be read, or a slot
+    # inside HISTORY_HOURS that cannot be judged. Older unjudged slots are history and
+    # get the quiet line at the end instead.
+    blind_alarm = {rk: b for rk, b in blind_repos.items() if b["home_rows"] or b["recent"]}
     lines = [judged_line]
-    if blind_repos:
-        for rk in sorted(blind_repos):
-            b = blind_repos[rk]
-            names = sorted(b["workflows"])
-            shown = ", ".join(names[:6]) + (f" (+{len(names) - 6} more)" if len(names) > 6 else "")
-            lines.append(f"REPO UNREADABLE: {b['repo']} could not be read ({b['error']}) - "
-                         f"{len(names)} workflow(s), {b['slots']} slot(s) in this window are unjudged")
-            if shown:
-                lines.append(f"- unjudged rows: {shown}")
+    for rk in sorted(blind_alarm):
+        b = blind_alarm[rk]
+        parts = []
+        if b["home_rows"]:
+            parts.append(f"{len(b['home_rows'])} row(s) homed there, every slot unjudged")
+        if b["recent"]:
+            parts.append(f"{len(b['recent'])} slot(s) inside {HISTORY_HOURS} h unjudged")
+        lines.append(f"REPO UNREADABLE: {b['repo']} could not be read ({b['error']}) - "
+                     + "; ".join(parts))
+        names = sorted(b["home_rows"] | b["fallback"])
+        shown = ", ".join(names[:6]) + (f" (+{len(names) - 6} more)" if len(names) > 6 else "")
+        if shown:
+            lines.append(f"- affected rows: {shown}")
+        if b["recent"]:
+            rec = sorted(b["recent"])
+            lines.append("- unjudged inside the window: " + ", ".join(rec[:4])
+                         + (f" (+{len(rec) - 4} more)" if len(rec) > 4 else ""))
+    if blind_alarm:
         lines.append("this is an alarm, not a quiet day: a slot in that repo may have fired and "
-                     "nothing here can confirm it. Said on every run until the read works.")
+                     "nothing here can confirm it. The STATUS line says BLIND on every run until "
+                     "it can be read; the message repeats only when a new slot falls in.")
+    for rk in sorted(blind_repos):
+        b = blind_repos[rk]
+        if rk in blind_alarm or not b["old"]:
+            continue
+        lines.append(f"not judged (history): {len(b['old'])} slot(s) older than {HISTORY_HOURS} h "
+                     f"in {b['repo']} - before the rows moved to ci, no current row is homed "
+                     f"there, so this is not alarmed and needs no one")
     if by_wf:
         lines.append(f"dispatcher health (run level): {len(missing)} expected start(s) did not fire")
         for k in sorted(by_wf):
@@ -740,8 +793,8 @@ def main():
     if untested:
         lines.append("not checked: " + "; ".join(untested))
 
-    loud = bool(by_wf or qslots or stalled or blind or cal_warn or blind_repos)
-    if blind_repos or blind:
+    loud = bool(by_wf or qslots or stalled or blind or cal_warn or blind_alarm)
+    if blind_alarm or blind:
         verdict = f"STATUS BLIND at {now.strftime('%a %d %b %H:%M IST')}: part of the schedule could not be judged"
     elif loud:
         verdict = f"STATUS ALARM at {now.strftime('%a %d %b %H:%M IST')}"
@@ -751,13 +804,15 @@ def main():
     text = "\n".join(lines) if lines else f"nothing to check at {now.strftime('%a %d %b %H:%M IST')}"
     if a.json:
         print(json.dumps({"ok": not by_wf and not stalled and not blind and not cal_warn
-                                and not blind_repos,
-                          "status": ("BLIND" if (blind_repos or blind) else
+                                and not blind_alarm,
+                          "status": ("BLIND" if (blind_alarm or blind) else
                                      ("ALARM" if alarm else "OK")),
                           "repo_unreadable": [{"repo": b["repo"], "error": b["error"],
-                                               "workflows": sorted(b["workflows"]),
-                                               "slots": b["slots"]}
-                                              for _, b in sorted(blind_repos.items())],
+                                               "alarm": rk in blind_alarm,
+                                               "home_rows": sorted(b["home_rows"]),
+                                               "recent_slots": sorted(b["recent"]),
+                                               "history_slots": sorted(b["old"])}
+                                              for rk, b in sorted(blind_repos.items())],
                           "missing": missing,
                           "calendar": cal_warn,
                           "not_started": [{"workflow": k, "slot": v[0][0].isoformat(),
@@ -771,7 +826,7 @@ def main():
     # Only shout when something is actually missing: a daily "all ok" is noise the
     # user learns to ignore, and then the one that matters goes unread.
     token = os.environ.get("TELEGRAM_TOKEN", "")
-    alarm = bool(by_wf or qslots or stalled or blind or cal_warn or blind_repos)
+    alarm = bool(by_wf or qslots or stalled or blind or cal_warn or blind_alarm)
     # The same alarm inside the dedupe window is not news: a dead Worker would
     # otherwise send one of these every half hour until someone reads it.
     fingerprint = json.dumps({
@@ -781,14 +836,28 @@ def main():
         "blind": sorted(str(b.get("branch") if isinstance(b, dict) else b) for b in blind),
         "calendar": sorted(str(c) for c in cal_warn),
     }, sort_keys=True)
+    # An unreadable repo is deduped on the SET of slots it cannot judge, not on the run
+    # (main, 30 Dec 06:01). The same set is not news twice: the STATUS line still prints
+    # BLIND every run, so nothing is hidden, but he is not the retry loop. A slot that
+    # newly falls into the set messages immediately. Slots ageing out of the
+    # HISTORY_HOURS window shrink the set and must not message: that is why the test is
+    # "is anything new" and not "is the set different".
+    blind_key = sorted([f"{rk}|home|{wf}" for rk, b in blind_repos.items() for wf in b["home_rows"]]
+                       + [f"{rk}|slot|{k}" for rk, b in blind_repos.items() for k in b["recent"]])
     repeated = False
-    # An unreadable repo is news on every run, dedupe or not: a blind check that repeats
-    # itself quietly for an hour is how 25 unjudged workflows went unnoticed on 29 Dec.
-    if alarm and a.dedupe_file and not blind_repos:
+    if alarm and a.dedupe_file:
         try:
             with open(a.dedupe_file, encoding="utf-8") as fh:
                 last = json.load(fh)
-            if last.get("fingerprint") == fingerprint:
+            if blind_key:
+                seen = set(last.get("blind_set") or [])
+                if seen and set(blind_key) <= seen:
+                    repeated = True
+                    print("same unjudged set as the last message: not repeated "
+                          "(the STATUS line still says BLIND)")
+                elif seen:
+                    print("a slot that was not unjudged before is unjudged now: sending")
+            elif last.get("fingerprint") == fingerprint:
                 age_min = (now - dt.datetime.fromisoformat(last["at"])).total_seconds() / 60.0
                 if age_min < a.dedupe_minutes:
                     repeated = True
@@ -807,7 +876,8 @@ def main():
             if a.dedupe_file:
                 os.makedirs(os.path.dirname(a.dedupe_file) or ".", exist_ok=True)
                 with open(a.dedupe_file, "w", encoding="utf-8") as fh:
-                    json.dump({"fingerprint": fingerprint, "at": now.isoformat()}, fh)
+                    json.dump({"fingerprint": fingerprint, "at": now.isoformat(),
+                               "blind_set": blind_key}, fh)
         except Exception as e:
             print(f"telegram send failed: {e}", file=sys.stderr)
 
