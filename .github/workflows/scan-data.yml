@@ -147,6 +147,15 @@ jobs:
           echo "still stale after a refresh - publishing nothing"
           exit 1
 
+      # The deep history is not on main: it is about 93 MB at full coverage and Pages refuses
+      # any single file over 25 MiB (30 Dec: a 35 MB scan/hist.json on main failed every deploy
+      # from 11:34 to 12:11). scan-yahoo-hist.yml writes it to the scan branch, which the build
+      # loop does not bake, and this puts it back where scan_build.py looks for it. A missing
+      # file is not an error: stitch() falls back to the bhavcopy alone.
+      - name: Deep history, from the scan branch
+        run: |
+          git show origin/scan:hist.json > scan/hist.json 2>/dev/null && echo "hist.json from the scan branch: $(wc -c < scan/hist.json) bytes" || echo "no hist.json on the scan branch - the build will run without the Yahoo tail"
+
       - name: Build the snapshot
         run: python3 scripts/scan_build.py --bhav /tmp/sc/bhav --levels /tmp/oiw --signals /tmp/dw/signals.json --out scan --tf all --cols-dir /tmp/sc/uni
 
