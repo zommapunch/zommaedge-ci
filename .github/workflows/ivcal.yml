@@ -11,7 +11,7 @@ name: IV calendar
 # and does the same work from a repo that can start. The schedule block is gone on purpose:
 # the times here were written as IST and GitHub reads them as UTC ("15 19" = 00:45 IST),
 # and a GitHub cron on this repo fires about three times a day at random minutes. The
-# dispatcher Worker's DUE rows own the slots: scan-iv 16:05 and 20:35, ivcal 19:15,
+# The dispatcher Worker's DUE rows own the slots: scan-iv 20:35, ivcal 19:15,
 # straddle 20:30, record 20:45 IST.
 
 on:
