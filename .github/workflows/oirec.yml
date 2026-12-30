@@ -25,6 +25,9 @@ on:
       mode:
         description: "loop (the session) or once (one pull, for a hand check)"
         default: "loop"
+      require_window:
+        description: "fail instead of exiting 0 when called outside the session window"
+        default: "false"
 
 permissions:
   contents: write
@@ -62,6 +65,7 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHART_ALERTS_STATE: /tmp/chart-alerts-levels.json
           MODE: ${{ inputs.mode }}
+          REQUIRE_WINDOW: ${{ inputs.require_window }}
         run: |
           set -u
           # The runner's own GITHUB_REPOSITORY is this repo, not the private one,
@@ -80,6 +84,11 @@ jobs:
           # failing without losing the other's snapshot, so a BANKNIFTY refusal costs
           # NIFTY nothing.
           cmd = [sys.executable, "scripts/oi_recorder.py", "--symbols", "NIFTY,BANKNIFTY", "--once"]
+          # Only the 15:45 last-stamp row sets this. The loop calls the script every cycle and
+          # expects to be told to stop outside the window, so it must keep exiting 0 there; a
+          # one-shot dispatch that misses the window has failed and must say so in red.
+          if (os.environ.get("REQUIRE_WINDOW") or "").strip().lower() == "true":
+              cmd.append("--require-window")
           print("mode=%s spacing=%ds cmd=%s" % (mode, SPACING, " ".join(cmd[1:])), flush=True)
 
           def in_window(now):
