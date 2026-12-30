@@ -155,7 +155,10 @@ TELEGRAM_CHAT = os.environ.get("TELEGRAM_CHAT_ID") or "7869346507"
 LIVENESS = [
     ["zommaedge", "oi",      "09:15", "15:45", 10, "oi-chain"],
     ["zommaedge", "live",    "09:15", "15:45", 10, "gex-push"],
-    ["zommaedge", "oirec",   "09:15", "15:35", 10, "nifty-15s"],
+    # The writer label is oirec, not nifty-15s: nifty-15s.yml is being deleted tonight and the
+    # branch is written by oirec. An alarm that blames a job that no longer exists sends the
+    # next person to a workflow that is not there (main, 30 Dec 08:46).
+    ["zommaedge", "oirec",   "09:15", "15:35", 10, "oirec"],
     ["zommaedge", "book",    "09:15", "15:45", 15, "book-record"],
     ["zommaedge", "term1m",  "09:05", "15:47", 10, "term-fast"],
     ["zommaedge", "term",    "09:10", "15:47", 30, "term-intraday"],
