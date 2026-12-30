@@ -59,9 +59,16 @@ jobs:
       - name: NIFTY and BANKNIFTY, once a minute, 09:15-15:35 IST
         env:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHART_ALERTS_STATE: /tmp/chart-alerts-levels.json
           MODE: ${{ inputs.mode }}
         run: |
           set -u
+          # The runner's own GITHUB_REPOSITORY is this repo, not the private one,
+          # and the runner's value wins over a job-level env - which is how the
+          # chart checker pushed its fired-mark to the wrong repo once. Export it
+          # in the shell so the child process sees the private repo.
+          export GITHUB_REPOSITORY=zommapunch/zommaedge
           python3 - <<'PY'
           import datetime as dt, os, subprocess, sys, time
           IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -111,6 +118,24 @@ jobs:
                   print("%d pulls in a row failed - stopping so this run goes red instead of "
                         "recording nothing and ending green" % fails, flush=True)
                   sys.exit(1)
+              # The chart check rides this loop rather than holding a runner of
+              # its own for six hours. It runs after the pull and blocks, so a
+              # pass that is slow is skipped by nothing and queued by nothing: the
+              # next pull simply waits. A failed or killed pass is logged and never
+              # fails this job, and 60 s is the bound because a send is 20 s and
+              # the write-back 25 s, which leaves a killed pass well under the 90 s
+              # gap threshold - so it cannot be mistaken for a missed pull.
+              if mode != "once":
+                  t1 = time.time()
+                  try:
+                      ca = subprocess.run([sys.executable, "scripts/chart_alerts.py", "--once"],
+                                          capture_output=True, text=True, timeout=60)
+                      print("chart alerts took %.1fs rc=%d" % (time.time() - t1, ca.returncode), flush=True)
+                      print(ca.stdout or "", flush=True)
+                      if ca.stderr:
+                          print(ca.stderr, flush=True)
+                  except subprocess.TimeoutExpired:
+                      print("chart alerts killed after %.1fs" % (time.time() - t1), flush=True)
               prev_end = time.time()
               if mode != "loop":
                   break
