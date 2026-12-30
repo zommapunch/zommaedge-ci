@@ -38,6 +38,11 @@ const rows = DUE.map((r) => {
     until: r.until ?? null,
     dow: r.dow ?? null,
     dows: r.dows ?? null,
+    // dom: the day of the month a monthly row fires on (scan-yahoo-splits-ath 1st,
+    // scan-yahoo-fund-hist 2nd). The deployed table carries it; a generator that drops
+    // it turns a monthly row into an every-weekday row, and the check then reports it
+    // missing every morning that is not that day.
+    dom: r.dom ?? null,
     prev: r.prevDay === true,
     handover: r.dispatchWhileRunning === true,
     always: r.always === true,
