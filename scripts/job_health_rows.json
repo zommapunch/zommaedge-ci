@@ -2,7 +2,7 @@
  "generated_from": "worker.next35.js",
  "generated_at": "2026-12-29T03:54:53.870Z",
  "body_sha256": "d1d0e942707057df43fc9cf570d1e10a8d71088fc203782d0a1796796f4992a3",
- "row_count": 83,
+ "row_count": 80,
  "rows": [
   {
    "repo": "zommapunch/zommaedge-ci",
@@ -397,32 +397,6 @@
   {
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
-   "workflow": "nifty-15s.yml",
-   "ist": "09:15",
-   "every": null,
-   "until": null,
-   "dow": null,
-   "dows": null,
-   "prev": false,
-   "handover": false,
-   "always": false
-  },
-  {
-   "repo": "zommapunch/zommaedge-ci",
-   "repo_key": "zommaedge-ci",
-   "workflow": "nifty-15s.yml",
-   "ist": "12:55",
-   "every": null,
-   "until": null,
-   "dow": null,
-   "dows": null,
-   "prev": false,
-   "handover": false,
-   "always": false
-  },
-  {
-   "repo": "zommapunch/zommaedge-ci",
-   "repo_key": "zommaedge-ci",
    "workflow": "tape.yml",
    "ist": "09:05",
    "every": null,
@@ -658,7 +632,7 @@
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
    "workflow": "scan-daily.yml",
-   "ist": "16:00",
+   "ist": "20:15",
    "every": null,
    "until": null,
    "dow": null,
@@ -1003,19 +977,6 @@
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
    "workflow": "scan-iv.yml",
-   "ist": "16:05",
-   "every": null,
-   "until": null,
-   "dow": null,
-   "dows": null,
-   "prev": false,
-   "handover": false,
-   "always": false
-  },
-  {
-   "repo": "zommapunch/zommaedge-ci",
-   "repo_key": "zommaedge-ci",
-   "workflow": "scan-iv.yml",
    "ist": "20:35",
    "every": null,
    "until": null,
@@ -1121,5 +1082,11 @@
     "20:50"
    ]
   ]
+ },
+ "reconciled_by_hand": {
+  "at": "2026-12-30T08:50+05:30",
+  "why": "main's 08:46 diff, from the Worker owner against the live table: nifty-15s.yml 09:15 and 12:55 are gone; scan-iv.yml 16:05 is gone; scan-daily.yml moved 16:00 -> 20:15 and the new slot was unwatched. Applied to this file so tonight's 16:20 read does not report two rows we removed on purpose and miss the one that matters. The two monthly Yahoo sweeps (09:00 on the 1st and 2nd) are NOT added: main asked for them to be confirmed first, and 80 + 2 = the 82 rows the deployed worker.next39.js has. Regenerate from the deployed body and delete this field when the body is in hand.",
+  "rows_before": 83,
+  "rows_after": 80
  }
 }
