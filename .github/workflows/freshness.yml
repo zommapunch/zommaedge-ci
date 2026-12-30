@@ -1,0 +1,138 @@
+name: Freshness
+
+# Every data file the pages read, against the session it should carry. The check lives in the
+# site repo (scripts/freshness_check.py) because it walks the pages to find the files; this
+# workflow is only the starter and the alarm. Before it existed the check had no runner at
+# all, so its rules only happened when somebody remembered to run it.
+#
+# Twice a trading day, from the dispatcher: 07:45, before oi-chain's 08:30 refresh and the
+# 08:15 ownership pass, so a stale file is caught before anything builds on it; and 21:45,
+# the first minute when nothing is still writing (record ends 20:45, premium 20:50, the
+# second scan-alerts pass 21:20). A file an hour stale is not a different problem from one
+# two hours stale, so there is no short cycle here.
+#
+# The message is deduped on the SET of red files, not on the run: the same seventeen rows
+# twice a day is noise, and the day one of them changes is the day it matters.
+
+on:
+  # Dispatch only: the dispatcher Worker owns this job's start.
+  workflow_dispatch:
+
+permissions:
+  contents: write          # to remember the last set that was sent, in this repo
+
+concurrency:
+  group: freshness
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: The site, for the pages and the check
+        uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+          path: site
+
+      - name: This repo, for the last set that was sent
+        uses: actions/checkout@v4
+        with:
+          path: state
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Read every file the pages show
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          set +e
+          cd site
+          python3 scripts/freshness_check.py --json --state /tmp/depth.json > /tmp/freshness.json
+          rc=$?
+          python3 scripts/freshness_check.py --state /tmp/depth.json > /tmp/freshness.txt 2>&1
+          cd ..
+          cat /tmp/freshness.txt
+          echo "check exit $rc" > /tmp/rc.txt
+          {
+            echo "## Freshness"
+            echo '```'
+            tail -40 /tmp/freshness.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Say it once, and only when the set changes
+        if: always()
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT: "7869346507"
+        run: |
+          set -u
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.parse, urllib.request
+
+          rows = json.load(open("/tmp/freshness.json"))["rows"]
+          red = sorted("%s :: %s" % (r["file"], r["status"]) for r in rows
+                       if r["status"].startswith(("STALE", "missing", "cannot be")))
+          state = pathlib.Path("state/.ops/freshness-last.json")
+          try:
+              last = json.loads(state.read_text()).get("red") or []
+          except Exception:
+              last = []
+          print("red now %d, last message %d" % (len(red), len(last)))
+          if red == last:
+              print("same set as the last message: not sent")
+              raise SystemExit(0)
+
+          added = [r for r in red if r not in last]
+          gone = [r for r in last if r not in red]
+          lines = ["zomma edge freshness: %d file(s) red" % len(red)]
+          if added:
+              lines.append("new: " + "; ".join(added[:6]))
+          if gone:
+              lines.append("cleared: " + "; ".join(gone[:6]))
+          for r in red[:8]:
+              lines.append("· " + r)
+          if len(red) > 8:
+              lines.append("… %d more in the run summary" % (len(red) - 8))
+          text = "\n".join(lines)
+
+          token = os.environ.get("TELEGRAM_TOKEN") or ""
+          if token:
+              body = urllib.parse.urlencode({
+                  "chat_id": os.environ.get("TELEGRAM_CHAT") or "7869346507",
+                  "text": text, "disable_web_page_preview": "true"}).encode()
+              try:
+                  urllib.request.urlopen(urllib.request.Request(
+                      "https://api.telegram.org/bot" + token + "/sendMessage", data=body),
+                      timeout=30)
+                  print("sent")
+              except Exception as e:
+                  print("telegram send failed: %s" % e)
+          else:
+              print("no TELEGRAM_TOKEN; would send:\n" + text)
+
+          state.parent.mkdir(parents=True, exist_ok=True)
+          state.write_text(json.dumps({"red": red, "at": __import__("datetime").datetime.utcnow().isoformat() + "Z"}, indent=1))
+          PY
+          cd state
+          if git diff --quiet -- .ops/freshness-last.json 2>/dev/null; then
+            echo "state unchanged - nothing to commit"
+            exit 0
+          fi
+          git config user.name "freshness-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add .ops/freshness-last.json
+          git commit -q -m "freshness: last set sent $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          for attempt in 1 2 3; do
+            git push -q origin HEAD:main && break
+            sleep 3
+          done
+          echo "state committed"
