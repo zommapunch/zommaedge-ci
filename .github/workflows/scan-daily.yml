@@ -263,3 +263,48 @@ jobs:
           done
           echo "could not push scan/sheet_sent.json after 4 attempts"; exit 1
 
+      - name: Log what our own clause engine says against the published list
+        if: steps.slot.outputs.run == 'yes' && steps.slot.outputs.draw == 'yes' && steps.slot.outputs.mode != 'dry'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          # Our own implementation of the same three clauses, written down session by session
+          # beside the published list. It is last in the job and never fails the job: the sheet
+          # has already been drawn, sent and published by the time it runs. When the published
+          # list is our own output the script records "no external list to compare against"
+          # with the counts, because a list compared with itself scores perfectly and means
+          # nothing.
+          if [ ! -f /tmp/scans/lists.json ]; then
+            echo "no lists.json from this run - nothing to log"
+            exit 0
+          fi
+          if ! git fetch -q --depth 1 origin scan; then
+            echo "scan branch fetch failed - no bhavcopy to run on"
+            exit 0
+          fi
+          rm -rf /tmp/scanbr && mkdir -p /tmp/scanbr
+          if ! git archive origin/scan bhav | tar -x -C /tmp/scanbr; then
+            echo "bhavcopy extraction failed"
+            exit 0
+          fi
+          if ! python3 scripts/scan_clauses.py --bhav /tmp/scanbr/bhav \
+              --universe scan/fno.json --against /tmp/scans/lists.json \
+              --log scans/clause-diff.jsonl; then
+            echo "clause diff failed - the sheet is unaffected"
+            exit 0
+          fi
+          git add scans/clause-diff.jsonl
+          if git diff --cached --quiet; then
+            echo "no change in the clause log"
+            exit 0
+          fi
+          git config user.name "Instinct Agent"
+          git config user.email "agent@instinct.com"
+          git commit -q -m "Clause diff $(TZ=Asia/Kolkata date +%F)"
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; exit 0; fi
+            echo "push attempt $i failed"; sleep $((i * 5))
+          done
+          echo "could not push the clause log after 4 attempts"
