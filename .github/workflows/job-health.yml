@@ -85,7 +85,10 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add .ops/job-health-last.json 2>/dev/null || true
           if git diff --cached --quiet; then
-            echo "no new alarm state"
+            # This line is about the dedupe FILE, not about the check: on 29 Dec a blind
+            # run printed 25 unjudged workflows above it and this said "no new alarm
+            # state", which reads as health. The check's own STATUS line is the verdict.
+            echo "dedupe state unchanged - nothing committed (the check's STATUS line above is the verdict)"
             exit 0
           fi
           git commit -q -m "job health: last alarm $(date -u +%Y-%m-%dT%H:%M:%SZ)"
