@@ -1,0 +1,42 @@
+name: World feed
+
+# The index board: world.json on the `world` branch, which every page's world strip reads.
+#
+# It ran on an agent's five-minute wake because GitHub's own scheduler on this account
+# fires hours late, and a feed that is "current when someone is awake" is the one file on
+# the site that fails silently: nothing looks broken until the strip freezes.
+#
+# Dispatch only - the dispatcher Worker owns the start and holds the cadence. One fetch,
+# one commit, nothing else: the script publishes to its own branch.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: world-feed
+  cancel-in-progress: true     # a newer read supersedes an older one; nothing accumulates
+
+jobs:
+  world:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch the indices and publish world.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/world_fetch.py --out /tmp/zaout --publish
