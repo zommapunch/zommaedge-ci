@@ -123,7 +123,9 @@ jobs:
           state.write_text(json.dumps({"red": red, "at": __import__("datetime").datetime.utcnow().isoformat() + "Z"}, indent=1))
           PY
           cd state
-          if git diff --quiet -- .ops/freshness-last.json 2>/dev/null; then
+          # status, not diff: on the very first run the state file does not exist yet,
+          # and a plain diff treats an untracked file as no change at all
+          if [ -z "$(git status --porcelain -- .ops/freshness-last.json)" ]; then
             echo "state unchanged - nothing to commit"
             exit 0
           fi
