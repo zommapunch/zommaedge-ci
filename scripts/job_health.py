@@ -49,6 +49,24 @@ API = "https://api.github.com"
 #
 # If the file is missing the check refuses to run: judging an empty schedule would
 # print all-clear, which is worse than not running at all.
+#
+# WHERE A ROW IS JUDGED (decided 30 Dec 2026, on main's 20:45 instruction of 29 Dec:
+# "a row that is judged by neither must be impossible to add silently").
+#
+# Every row is judged in the repo its own repo_key names - the repo the Worker
+# dispatches it in. That repo is the row's HOME, and its run history is read with the
+# token below. load_rows() refuses to run when a row names a repo with no home here:
+# a row nobody reads is the one failure this file exists to catch.
+#   zommaedge-ci -> GH_TOKEN_CI, the runner's own GITHUB_TOKEN (Actions: read on ci).
+#   zommaedge    -> GH_TOKEN_ZO, a PAT that needs Actions: Read on the private repo.
+#                 As of 30 Dec it does not have it: the commits API answers 200 with the
+#                 same token while /actions answers 403 "Resource not accessible by
+#                 personal access token". So that repo is an alarm state, not a skip.
+# As of 29 Dec 17:15Z every row in the deployed table is home zommaedge-ci. The
+# cross-repo lookup further down exists only to explain a slot that fired in zommaedge
+# BEFORE its row moved, and it is reported as part of the unreadable-repo alarm.
+TOKEN_ENV = {"zommaedge-ci": "GH_TOKEN_CI", "zommaedge": "GH_TOKEN_ZO"}
+
 ROWS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "job_health_rows.json")
 
 # The repos this account has, by the key a row uses. LIVENESS below reads branches in
@@ -67,8 +85,26 @@ def load_rows():
               "gen_job_health_rows.mjs against the deployed Worker body. "
               "Refusing to judge an empty schedule.", file=sys.stderr)
         raise SystemExit(2)
+    # Every row must name a home repo AND the repo's full name before anything is
+    # judged. A row missing either is a row that would be skipped by every repo and
+    # read as health, so the whole check refuses instead.
+    raw = doc.get("rows") or []
+    homeless = sorted({str(r.get("repo_key")) for r in raw
+                       if r.get("repo_key") not in TOKEN_ENV})
+    if homeless:
+        print("job_health_rows.json has rows whose repo has no declared home: "
+              + ", ".join(homeless) + ". Add the repo to TOKEN_ENV and give it a token "
+              "before adding its rows - a row judged by neither repo passes quietly. "
+              "Refusing to judge.", file=sys.stderr)
+        raise SystemExit(2)
+    nameless = sorted({str(r.get("workflow")) for r in raw if not r.get("repo")})
+    if nameless:
+        print("job_health_rows.json has rows with no full repo name: "
+              + ", ".join(nameless) + ". Refusing to judge a row that names no repo.",
+              file=sys.stderr)
+        raise SystemExit(2)
     rows, repos = [], dict(REPO_NAMES)
-    for r in doc.get("rows") or []:
+    for r in raw:
         key = r["repo_key"]
         repos[key] = r["repo"]
         dow = r.get("dows") or r.get("dow")
@@ -84,11 +120,15 @@ def load_rows():
 
 
 ROWS, REPOS, ROWS_SOURCE, ROWS_SHA, ROWS_COUNT = load_rows()
-# The token for each repo. A repo with no token here is reported as unchecked, not as
-# healthy: add its env var when a job moves to a repo this map does not know.
-TOKEN_ENV = {"zommaedge-ci": "GH_TOKEN_CI", "zommaedge": "GH_TOKEN_ZO"}
+# The token for each repo, from the map declared above the table.
 TOKENS = {k: os.environ.get(v, "") for k, v in TOKEN_ENV.items()}
 TOLERANCE_MIN = 35          # how late a start may be and still count as that slot
+# The instant every session row's home became ci. Both migrated workflows were on ci
+# main by 29 Dec 17:15Z (main, 22:45) and the Worker dispatched them there from then on.
+# The cross-repo lookup below is limited to slots before this: a slot AFTER it that is
+# missing in its home repo is a MISS, not an unjudged slot - otherwise one unreadable
+# repo would mask every real miss, which is the blind-watchdog failure again.
+MIGRATED_AT = dt.datetime(2026, 12, 29, 17, 15, tzinfo=dt.timezone.utc)
 # Before this instant the Worker did not exist, so no slot is judged: every row
 # before it was started by hand or by GitHub's cron, and judging them would only
 # fill the first alarm with history.
@@ -187,6 +227,26 @@ def api_get(url, token):
         return json.load(r)
 
 
+def reason(e):
+    """GitHub's own words for a refused read, so the alarm can name the cause."""
+    try:
+        body = json.loads(e.read().decode("utf-8", "replace"))
+        return str(body.get("message") or "")
+    except Exception:
+        return ""
+
+
+def note_blind(blind_repos, repo_key, wf, error):
+    """Record that a row's home repo could not be read: an alarm state, not a skip."""
+    b = blind_repos.setdefault(repo_key, {"repo": REPOS.get(repo_key, repo_key),
+                                          "error": error or "unreadable",
+                                          "workflows": set(), "slots": 0})
+    if wf:
+        b["workflows"].add(wf)
+    if not b.get("error") or b["error"] == "unreadable":
+        b["error"] = error or b["error"]
+
+
 def runs_since(repo_key, wf, since):
     """Every run of one workflow created at or after `since`, newest first."""
     token = TOKENS.get(repo_key) or ""
@@ -202,9 +262,13 @@ def runs_since(repo_key, wf, since):
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return {"absent": True}
-            return {"error": str(e)}
+            # Not "absent": the workflow may be there and we may not be allowed to look.
+            # The two must never read the same, so this carries the code and the repo.
+            return {"error": f"HTTP {e.code} {reason(e)}", "repo": REPOS[repo_key],
+                    "unreadable": True}
         except Exception as e:
-            return {"error": str(e)}
+            return {"error": f"{type(e).__name__}: {e}", "repo": REPOS[repo_key],
+                    "unreadable": True}
         batch = data.get("workflow_runs") or []
         if not batch:
             break
@@ -451,6 +515,11 @@ def main():
 
     # One API call per (repo, workflow), then judge every slot against it.
     cache, missing, untested = {}, [], []
+    # repo_key -> {repo, error, workflows, slots}: rows whose HOME could not be read.
+    # This is its own alarm state, not a "not checked" row: on 29 Dec 20:35 the check
+    # printed 25 workflows in one not-checked line, said "dispatcher health ok" above
+    # it and exited 0, which is a blind watchdog reporting health.
+    blind_repos = {}
     nj, nj_unreadable = {}, {}       # slots skipped because the other repo is unreadable
     days = []
     d = since.date()
@@ -466,15 +535,12 @@ def main():
         if key not in cache:
             cache[key] = runs_since(repo_key, wf, since)
         runs = cache[key]
-        if runs is None:                 # no token for that repo
-            note = f"{repo_key}/{wf}: no token to read its runs"
-            if note not in untested:
-                untested.append(note)
+        if runs is None:                 # the row's own home has no token: unjudged
+            note_blind(blind_repos, repo_key, wf,
+                       "no token in " + TOKEN_ENV.get(repo_key, "an undeclared env var"))
             continue
         if isinstance(runs, dict) and runs.get("error"):
-            note = f"{repo_key}/{wf}: could not read its runs ({runs['error'][:80]})"
-            if note not in untested:
-                untested.append(note)
+            note_blind(blind_repos, repo_key, wf, runs["error"])
             continue
         if isinstance(runs, dict) and runs.get("absent"):
             note = f"{repo_key}/{wf}: workflow not found - row not deployed yet"
@@ -542,7 +608,7 @@ def main():
                         qslots.setdefault(f"{repo_key}/{wf}", []).append(
                             (slot, hit["created"], hit["status"], hit["id"]))
                         continue
-                if hit is None:
+                if hit is None and slot < MIGRATED_AT:
                     for other_key in REPOS:
                         if other_key == repo_key:
                             continue
@@ -551,7 +617,9 @@ def main():
                             cache[okey] = runs_since(other_key, wf, since)
                         other = cache[okey]
                         if not isinstance(other, list):
-                            other_unreadable.append(other_key)
+                            other_unreadable.append(
+                                (other_key, (other or {}).get("error") if isinstance(other, dict)
+                                 else "no token in " + TOKEN_ENV.get(other_key, "an undeclared env var")))
                             continue
                         for r in other:
                             if slot <= r["created"] <= slot + tol or (
@@ -577,11 +645,12 @@ def main():
 
     # One line per workflow for the slots that could not be judged, not one per slot:
     # deliv-backfill alone is 96 slots a day.
+    # A slot the row's own repo did not fire, which the OTHER repo may have served and
+    # could not be read: the same unreadable-repo alarm, counted, never a quiet skip.
     for k, slots in sorted(nj.items()):
-        others = ", ".join(REPOS[x] for x in nj_unreadable.get(k, []))
-        untested.append(f"{k}: {len(slots)} slot(s) not judged "
-                        f"({slots[0].strftime('%a %d %b %H:%M')} first) - the row moved "
-                        f"repos inside this window and {others} could not be read")
+        for other_key, err in nj_unreadable.get(k, []):
+            note_blind(blind_repos, other_key, k.split("/", 1)[1], err)
+            blind_repos[other_key]["slots"] += len(slots)
 
     # Collapse per workflow so a dead Worker reads as one line, not 174.
     by_wf = {}
@@ -607,6 +676,17 @@ def main():
     judged_line = (f"schedule judged: {ROWS_COUNT} rows from {ROWS_SOURCE} "
                    f"(body {ROWS_SHA[:12]})")
     lines = [judged_line]
+    if blind_repos:
+        for rk in sorted(blind_repos):
+            b = blind_repos[rk]
+            names = sorted(b["workflows"])
+            shown = ", ".join(names[:6]) + (f" (+{len(names) - 6} more)" if len(names) > 6 else "")
+            lines.append(f"REPO UNREADABLE: {b['repo']} could not be read ({b['error']}) - "
+                         f"{len(names)} workflow(s), {b['slots']} slot(s) in this window are unjudged")
+            if shown:
+                lines.append(f"- unjudged rows: {shown}")
+        lines.append("this is an alarm, not a quiet day: a slot in that repo may have fired and "
+                     "nothing here can confirm it. Said on every run until the read works.")
     if by_wf:
         lines.append(f"dispatcher health (run level): {len(missing)} expected start(s) did not fire")
         for k in sorted(by_wf):
@@ -660,9 +740,25 @@ def main():
     if untested:
         lines.append("not checked: " + "; ".join(untested))
 
+    loud = bool(by_wf or qslots or stalled or blind or cal_warn or blind_repos)
+    if blind_repos or blind:
+        verdict = f"STATUS BLIND at {now.strftime('%a %d %b %H:%M IST')}: part of the schedule could not be judged"
+    elif loud:
+        verdict = f"STATUS ALARM at {now.strftime('%a %d %b %H:%M IST')}"
+    else:
+        verdict = f"STATUS OK at {now.strftime('%a %d %b %H:%M IST')}"
+    lines.append(verdict)
     text = "\n".join(lines) if lines else f"nothing to check at {now.strftime('%a %d %b %H:%M IST')}"
     if a.json:
-        print(json.dumps({"ok": not by_wf and not stalled and not blind and not cal_warn, "missing": missing,
+        print(json.dumps({"ok": not by_wf and not stalled and not blind and not cal_warn
+                                and not blind_repos,
+                          "status": ("BLIND" if (blind_repos or blind) else
+                                     ("ALARM" if alarm else "OK")),
+                          "repo_unreadable": [{"repo": b["repo"], "error": b["error"],
+                                               "workflows": sorted(b["workflows"]),
+                                               "slots": b["slots"]}
+                                              for _, b in sorted(blind_repos.items())],
+                          "missing": missing,
                           "calendar": cal_warn,
                           "not_started": [{"workflow": k, "slot": v[0][0].isoformat(),
                                            "run": v[0][3], "status": v[0][2]}
@@ -675,7 +771,7 @@ def main():
     # Only shout when something is actually missing: a daily "all ok" is noise the
     # user learns to ignore, and then the one that matters goes unread.
     token = os.environ.get("TELEGRAM_TOKEN", "")
-    alarm = bool(by_wf or qslots or stalled or blind or cal_warn)
+    alarm = bool(by_wf or qslots or stalled or blind or cal_warn or blind_repos)
     # The same alarm inside the dedupe window is not news: a dead Worker would
     # otherwise send one of these every half hour until someone reads it.
     fingerprint = json.dumps({
@@ -686,7 +782,9 @@ def main():
         "calendar": sorted(str(c) for c in cal_warn),
     }, sort_keys=True)
     repeated = False
-    if alarm and a.dedupe_file:
+    # An unreadable repo is news on every run, dedupe or not: a blind check that repeats
+    # itself quietly for an hour is how 25 unjudged workflows went unnoticed on 29 Dec.
+    if alarm and a.dedupe_file and not blind_repos:
         try:
             with open(a.dedupe_file, encoding="utf-8") as fh:
                 last = json.load(fh)
