@@ -1,0 +1,85 @@
+# The wide scanner universe needs Yahoo for the parts the bhavcopy cannot give: split and bonus
+# events, the all-time high behind every name, fundamentals, and history older than the cache.
+# That is about 2,800 names an endpoint, so it runs as separate jobs on the 1st and 2nd rather
+# than one long job: a single job that dies at its timeout leaves no way to tell which names
+# were fetched, and a monthly job that fails quietly is the failure this repo keeps paying for.
+#
+# This half is the fundamentals. It was split out of scan-yahoo-fund-hist.yml on 30 Dec 2026
+# after that job spent 23 minutes here and then ran out of its 55-minute box on the history
+# half, leaving a partial hist.json. Fund took 23 minutes for 2,428 names; the history half
+# needs 55-60 on its own, which is why it now has its own file and its own 90-minute box.
+#
+# Each job paces its requests (Yahoo is also the source of the live NIFTY price, so a burst
+# here is a burst on the page he watches), stops on the first sign of throttling rather than
+# pushing through, writes what it got, and says in its own output how many names got a value.
+
+name: Scanner Yahoo - fundamentals
+
+on:
+  # Dispatch only. The Cloudflare dispatcher owns the timing with a DUE row: a monthly job on
+  # this repo cannot rely on a scheduled minute firing, so there is no schedule block here.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan-yahoo-fund
+  cancel-in-progress: false
+
+jobs:
+  fund:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fundamentals, every EQ name
+        run: python3 scripts/scan_fund_fetch.py --universe scan/universe.json --out scan/fund.json --refresh --pace 0.4
+
+      - name: What this job got
+        if: always()
+        run: |
+          python3 - <<'EOF'
+          import json
+          try:
+              d = json.load(open("scan/fund.json"))
+          except Exception as e:
+              print("fundamentals: unreadable:", e)
+          else:
+              rows = d.get("rows") or {}
+              print("fundamentals: %d names with a value, %d without, built %s"
+                    % (len(rows), len(d.get("missing") or []), d.get("built")))
+          EOF
+
+      # Runs even when the fetch stopped early: a partial month must still leave the data it
+      # did fetch. Only this job's own file is staged, so one half cannot push the other's
+      # half-written file.
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name "scan-bot"
+          git config user.email "actions@users.noreply.github.com"
+          if [ ! -f scan/fund.json ]; then echo "scan/fund.json does not exist - nothing to commit"; exit 0; fi
+          git add scan/fund.json
+          echo "went up: scan/fund.json"
+          if git diff --cached --quiet; then
+            echo "nothing changed in scan/fund.json"
+          else
+            git commit -q -m "Scanner fundamentals, wide universe $(date -u +%FT%TZ)"
+            for i in 1 2 3 4; do
+              git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+              if git push -q origin HEAD:main; then echo "pushed on attempt $i"; break; fi
+              echo "push attempt $i failed"
+              sleep $((i * 5))
+              if [ "$i" = "4" ]; then echo "could not push after 4 attempts"; exit 1; fi
+            done
+          fi
