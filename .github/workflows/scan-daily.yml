@@ -166,7 +166,31 @@ jobs:
           git commit -q -m "Zomma Scanner sheet $(date -u +%F)" || echo "nothing to publish"
           git push origin scans
 
-      - name: Send the sheet to his Telegram
+          - name: Publish the sheet's lists to scans/lists.json
+        if: steps.slot.outputs.run == 'yes' && steps.slot.outputs.draw == 'yes' && steps.slot.outputs.mode != 'dry'
+        run: |
+          set -euo pipefail
+          # The sheet run already writes /tmp/scans/lists.json beside the PNG it
+          # draws. Until now nothing committed it, and scans/lists.json was written
+          # from outside the repository - on 29 Dec it published 28 Dec's lists
+          # under a 29 Dec message. The same run that draws the sheet now writes the
+          # JSON, so the two cannot name different sessions.
+          if [ ! -f /tmp/scans/lists.json ]; then echo "the draw wrote no lists.json - nothing to publish"; exit 0; fi
+          git config user.name "Instinct Agent"
+          git config user.email "agent@instinct.com"
+          python3 scripts/publish_sheet_lists.py --sheet /tmp/scans/lists.json --live scans/lists.json
+          if git diff --quiet -- scans/lists.json; then echo "scans/lists.json already says this; nothing to commit"; exit 0; fi
+          DATE=$(python3 -c 'import json;print(json.load(open("scans/lists.json"))["date"])')
+          git add scans/lists.json
+          git commit -q -m "scans/lists.json: sheet lists for $DATE, written by the sheet run that drew the sheet"
+          for i in 1 2 3 4; do
+            git pull -q --rebase --autostash origin main || git rebase --abort 2>/dev/null || true
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; exit 0; fi
+            echo "push attempt $i failed"; sleep $((i * 5))
+          done
+          echo "could not push scans/lists.json after 4 attempts"; exit 1
+
+  - name: Send the sheet to his Telegram
         if: steps.slot.outputs.run == 'yes'
         env:
           GH_TOKEN: ${{ secrets.ZO_TOKEN }}
