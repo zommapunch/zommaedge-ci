@@ -5,18 +5,20 @@ name: Chart alerts
 # `term1m` (one-minute bars) or `term` (daily) for a symbol with no one-minute series, and fires once per
 # level. Every message names the series the price came from.
 #
-# Runs in this public runner repo because the minutes here are free and this is a seven-hour session job.
-# The script's own loop is `while True` gated on 09:15-15:45 IST, so the window is enforced here with
-# `timeout` and a timeout exit is treated as the normal end of the window, not a failure.
+# The session check does not run here any more. It rides the minute recorder's loop (oirec.yml), which is
+# already up through the session: one pass a minute, after the pull, with no extra runner and no extra row.
+# This workflow is the hand tool now - one pass, one test line, or a dry read, on demand.
+#
+# Do not dispatch this in loop mode: a second loop would read the same level as unfired and send it twice.
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "loop (the session window), once (a single pass), test (one Telegram test line), dry"
+        description: "once (a single pass), test (one Telegram test line), dry (fetch and print, write nothing)"
         type: choice
-        options: [loop, once, test, dry]
-        default: loop
+        options: [once, test, dry]
+        default: once
 
 permissions:
   contents: read
@@ -30,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_REPOSITORY: zommapunch/zommaedge
-    timeout-minutes: 430
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,14 +58,7 @@ jobs:
           git config --global user.name "chart-alerts-bot"
           git config --global user.email "actions@users.noreply.github.com"
           case "${{ inputs.mode }}" in
-            once) python3 scripts/chart_alerts.py --once ;;
             test) python3 scripts/chart_alerts.py --test ;;
             dry)  python3 scripts/chart_alerts.py --dry ;;
-            *)
-              # 08:50 -> 15:45 IST is 415 minutes; the script never returns on its own.
-              rc=0
-              timeout --signal=TERM 24900 python3 scripts/chart_alerts.py || rc=$?
-              if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 143 ]; then exit "$rc"; fi
-              echo "window closed; the loop ended as expected"
-              ;;
+            *)    python3 scripts/chart_alerts.py --once ;;
           esac
