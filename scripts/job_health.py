@@ -295,6 +295,35 @@ def note_blind_slots(blind_repos, repo_key, wf, error, slots, now):
         (b["recent"] if s >= cutoff else b["old"]).add(key)
 
 
+def workflow_file_exists(repo_key, wf):
+    """Does the other repo even have this workflow file?
+
+    The question the cross-repo fallback asks is "could this slot have been served in
+    the other repo". That is answered by whether the FILE is there, and the contents API
+    answers it with the token we already hold. Asking the Actions API instead made the
+    whole check go BLIND on 30 Dec: oirec.yml, mcx-quote.yml, contrib-live.yml,
+    option-premium-refresh.yml and term-intraday.yml have never existed in
+    zommapunch/zommaedge, the token has no Actions: read there, so every such question
+    came back 403 - and a 403 was read as "cannot see" for the repo. A workflow with no
+    file there cannot have run there: that is an answer, not a gap (main, 30 Dec 09:29).
+
+    True / False / None (None = the file itself could not be read, which stays a gap).
+    """
+    token = TOKENS.get(repo_key) or ""
+    if not token:
+        return None
+    url = f"{API}/repos/{REPOS[repo_key]}/contents/.github/workflows/{wf}"
+    try:
+        api_get(url, token)
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return False
+        return None
+    except Exception:
+        return None
+
+
 def runs_since(repo_key, wf, since):
     """Every run of one workflow created at or after `since`, newest first."""
     token = TOKENS.get(repo_key) or ""
@@ -563,6 +592,16 @@ def main():
 
     # One API call per (repo, workflow), then judge every slot against it.
     cache, missing, untested = {}, [], []
+    wf_exists = {}                   # (repo_key, workflow) -> True/False/None, asked once
+    absent_pairs = set()             # (repo_key, workflow) with no file in that repo at all
+
+    def has_file(repo_key, wf):
+        """Cached: does repo_key have .github/workflows/wf? None when it cannot be read."""
+        if (repo_key, wf) not in wf_exists:
+            wf_exists[(repo_key, wf)] = workflow_file_exists(repo_key, wf)
+        if wf_exists[(repo_key, wf)] is False:
+            absent_pairs.add((repo_key, wf))
+        return wf_exists[(repo_key, wf)]
     # repo_key -> {repo, error, workflows, slots}: rows whose HOME could not be read.
     # This is its own alarm state, not a "not checked" row: on 29 Dec 20:35 the check
     # printed 25 workflows in one not-checked line, said "dispatcher health ok" above
@@ -657,9 +696,17 @@ def main():
                             (slot, hit["created"], hit["status"], hit["id"]))
                         continue
                 if hit is None and slot < MIGRATED_AT:
-                    for other_key in REPOS:
-                        if other_key == repo_key:
-                            continue
+                    # Only a repo that HAS this workflow file can have served the slot. A
+                    # row whose name exists in neither repo did not exist before the table
+                    # moved, so a pre-migration slot had nothing to fire: not a miss, not a
+                    # gap. On 30 Dec the fallback asked the private repo about oirec.yml,
+                    # mcx-quote.yml, contrib-live.yml, option-premium-refresh.yml and
+                    # term-intraday.yml, which have never existed there, got 403 for each
+                    # and turned the whole check BLIND (main, 09:29).
+                    others = [k for k in REPOS if k != repo_key and has_file(k, wf)]
+                    if not others:
+                        continue
+                    for other_key in others:
                         okey = (other_key, wf)
                         if okey not in cache:
                             cache[okey] = runs_since(other_key, wf, since)
@@ -690,6 +737,15 @@ def main():
                 if hit is None:
                     missing.append({"repo": repo_key, "workflow": wf,
                                     "slot": slot.strftime("%a %d %b %H:%M IST")})
+
+    # Say which rows the fallback did not even ask about, and why: no file in that repo.
+    # A log line, not an alarm - the slot WAS judged, in the repo that owns the row.
+    if absent_pairs:
+        names = sorted({wf for _, wf in absent_pairs})
+        where = ", ".join(sorted({REPOS[k] for k, _ in absent_pairs}))
+        print(f"{len(names)} workflow(s) have no file in {where}, so a pre-migration slot cannot "
+              f"have run there and was judged in its own repo only: " + ", ".join(names[:6])
+              + (f" (+{len(names) - 6} more)" if len(names) > 6 else ""))
 
     # One line per workflow for the slots that could not be judged, not one per slot:
     # deliv-backfill alone is 96 slots a day.
