@@ -77,6 +77,11 @@ const rows = DUE.map((r) => {
     prev: r.prevDay === true,
     handover: r.dispatchWhileRunning === true,
     always: r.always === true,
+    // coverWindowMin: the Worker skips a row when its workflow's last run SUCCEEDED within
+    // this many minutes (body: recent_success). A generator that drops it leaves the checker
+    // unable to model that rule, and every correct suppression reads as a miss - on 31 Dec
+    // that was oi-weekly 16:10 (window 120) and oi-chain 30 Dec 20:00 (window 60).
+    coverWindowMin: (typeof r.coverWindowMin === 'number' ? r.coverWindowMin : null),
   };
 }).map((r) => {
   const k = rowKey(r);
