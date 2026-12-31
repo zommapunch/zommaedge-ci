@@ -91,6 +91,20 @@ jobs:
             echo "no change: nothing to publish"
             exit 0
           fi
+          # Pages rejects any single file over 25 MiB, and it only says so in a Cloudflare build log
+          # after the push has already failed every deploy. The producer is the only place that can
+          # refuse, so this refuses before the commit. pages-limits stays the alarm for what got through.
+          over=""
+          while IFS= read -r f; do
+            if [ -n "$f" ]; then
+              s=$(stat -c%s "$f" 2>/dev/null || echo 0)
+              if [ "$s" -gt 26214400 ]; then over="$over$f ($((s/1048576)) MiB) "; fi
+            fi
+          done <<< "$(git diff --cached --name-only)"
+          if [ -n "$over" ]; then
+            echo "REFUSING: over the 25 MiB Pages limit, and Pages cannot refuse at the build, so the producer refuses here: $over"
+            exit 1
+          fi
           git commit -m "mf ownership: rebuild $(date -u +%FT%TZ)"
           # main moves while this runs - a rebuild that wins its work must not go
           # red because someone else committed first
@@ -111,6 +125,20 @@ jobs:
             "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${{ github.run_id }}" "${{ github.event_name }}" > .ops/mf-ownership-alert.json
           cat .ops/mf-ownership-alert.json
           git add .ops/mf-ownership-alert.json
+          # Pages rejects any single file over 25 MiB, and it only says so in a Cloudflare build log
+          # after the push has already failed every deploy. The producer is the only place that can
+          # refuse, so this refuses before the commit. pages-limits stays the alarm for what got through.
+          over=""
+          while IFS= read -r f; do
+            if [ -n "$f" ]; then
+              s=$(stat -c%s "$f" 2>/dev/null || echo 0)
+              if [ "$s" -gt 26214400 ]; then over="$over$f ($((s/1048576)) MiB) "; fi
+            fi
+          done <<< "$(git diff --cached --name-only)"
+          if [ -n "$over" ]; then
+            echo "REFUSING: over the 25 MiB Pages limit, and Pages cannot refuse at the build, so the producer refuses here: $over"
+            exit 1
+          fi
           git commit -q -m "mf ownership: build failed $(date -u +%Y-%m-%dT%H:%MZ) - marker for the agent"
           git pull -q --rebase --autostash origin main || true
           git push -q origin HEAD:main
@@ -125,6 +153,20 @@ jobs:
             git config user.name  "instinct-bot"
             git config user.email "bot@users.noreply.github.com"
             git rm -q .ops/mf-ownership-alert.json
+            # Pages rejects any single file over 25 MiB, and it only says so in a Cloudflare build log
+            # after the push has already failed every deploy. The producer is the only place that can
+            # refuse, so this refuses before the commit. pages-limits stays the alarm for what got through.
+            over=""
+            while IFS= read -r f; do
+              if [ -n "$f" ]; then
+                s=$(stat -c%s "$f" 2>/dev/null || echo 0)
+                if [ "$s" -gt 26214400 ]; then over="$over$f ($((s/1048576)) MiB) "; fi
+              fi
+            done <<< "$(git diff --cached --name-only)"
+            if [ -n "$over" ]; then
+              echo "REFUSING: over the 25 MiB Pages limit, and Pages cannot refuse at the build, so the producer refuses here: $over"
+              exit 1
+            fi
             git commit -q -m "mf ownership: rebuild is green $(date -u +%Y-%m-%dT%H:%MZ) - clearing the failure marker"
             git pull -q --rebase --autostash origin main || true
             git push -q origin HEAD:main
