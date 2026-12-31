@@ -253,15 +253,16 @@ def never_started(run, now, limit_min=10):
 
 
 def window(now):
-    """From 08:00 IST on the previous weekday, to now.
+    """The last 24 hours, ending now.
 
-    A morning check therefore judges yesterday's whole session; an afternoon
-    check judges yesterday's session plus everything due today so far.
+    Rolling, not "08:00 on the previous weekday". The older window started at 08:00 and so left
+    every overnight slot unjudged - and overnight is where a real outage hides: on 30 Dec the
+    Worker dispatched nothing between 00:00 and 07:45 and a window that began at 08:00 could not
+    see it. A rolling 24 hours covers exactly the same session coverage plus the night before it,
+    and it does not balloon to three days on a Monday the way "previous weekday" does. Slots
+    before `since` are skipped below, so the window and the slots now agree by construction.
     """
-    day = now.date() - dt.timedelta(days=1)
-    while day.isoweekday() > 5:
-        day -= dt.timedelta(days=1)
-    return dt.datetime(day.year, day.month, day.day, 8, 0, tzinfo=IST)
+    return now - dt.timedelta(hours=24)
 
 
 def api_get(url, token):
@@ -673,12 +674,12 @@ def main():
                 if pd.isoweekday() > 5 or pd.isoformat() in holidays:
                     continue
             for slot in slots_for(row, day):
-                # A slot before the window start is not in this check's scope. The window is
-                # 08:00 IST on the previous weekday to now, and slots_for expands a row across
-                # whole days, so a row that runs from 00:00 contributes its overnight slots to
-                # a window that begins at 08:00. On 31 Dec that was 37 of the 45 reported
-                # misses, and the one real item - a row rejected with a 422 because its
-                # workflow no longer accepts the input it sends - was invisible inside them.
+                # A slot before the window start is not in this check's scope. The window is a
+                # rolling 24 hours, and slots_for expands a row across whole days, so without this
+                # a row that runs from 00:00 would contribute slots from before the window. On 31
+                # Dec, when the window still began at 08:00, that was 37 of the 45 reported
+                # misses, and the one real item - a row rejected with a 422 because its workflow
+                # no longer accepts the input it sends - was invisible inside them.
                 if slot > now or slot < DEPLOYED_AT or slot < since:
                     continue
                 hit = None
