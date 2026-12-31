@@ -1,0 +1,60 @@
+name: review-archive
+
+# Copies each session's published scan lists into scans/review-archive.json, the
+# append-only file the review page reads. scans/lists.json is rewritten in place
+# every session, so without this the only record of what the screener showed him
+# on a given day is its git history - fine as a backfill for the first five
+# sessions, not something to depend on for the next two hundred.
+#
+# The script copies the published sections and computes nothing, so the archive
+# can never disagree with what the screener showed that morning. A session is
+# written once and then frozen.
+#
+# Two starts a day: 22:45 IST, after the evening sheet and the IV/OI blocks have
+# settled, and 06:15 IST, which catches a list that was rebuilt overnight. Both
+# are idempotent - a session already archived with content is left untouched.
+#
+# Migrated to zommaedge-ci on 31 Dec 2026: the crons lived in the private repo, whose
+# Actions have been blocked since 28 Dec, so the archive had stopped growing. The work
+# is unchanged; the checkout is explicit because this repo is not the site repo. What it
+# prints is session dates, section counts and the archive size - all of it already on
+# the public site - and no token, chat id or account number.
+
+on:
+  # Dispatch only: the dispatcher Worker owns both starts (22:45 and a prev-day 06:15).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+
+      - name: Copy the published lists into the archive
+        run: python3 scripts/review_archive.py
+
+      - name: Commit when the archive changed
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- scans/review-archive.json; then
+            echo "archive unchanged; nothing to commit"
+            exit 0
+          fi
+          git config user.name "review-archive"
+          git config user.email "agent@instinct.com"
+          git add scans/review-archive.json
+          git commit -q -m "Review archive: $(python3 -c "import json;d=json.load(open('scans/review-archive.json'));print(d['sessions'][-1]['d'], len(d['sessions']), 'sessions')")"
+          git push
