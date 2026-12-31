@@ -30,6 +30,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The cron below is kept because it costs nothing and would work if GitHub's scheduler
+  # stopped drifting - but it has never produced a schedule run in this account. Zero
+  # schedule-event runs at the 10:17Z and 11:17Z slots on 31 Dec 2026, the first two after
+  # it was added, while every one of its runs that day was a push. Do not rely on it: the
+  # guaranteed start is the Cloudflare Worker row asset-version-guard, 07:17 every 60 until
+  # 23:17 IST (deployed 31 Dec 2026 11:28:44Z).
   schedule:
     - cron: "17 * * * *"
 
