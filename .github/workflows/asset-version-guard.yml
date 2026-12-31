@@ -15,15 +15,23 @@ name: Asset version guard
 # its parent. The range is set explicitly because the event payload here describes ci's
 # commits, not the site's.
 #
-# Scope, stated: it checks the newest site commit on every ci push. A bad commit is caught by
-# the next push that follows it. It is not a history sweep - a commit already buried under a
-# later one is not re-examined, because a historical violation could never be fixed after the
-# fact and would leave this red forever.
+# Scope, stated: it checks the newest site commit. It is not a history sweep - a commit already
+# buried under a later one is not re-examined, because a historical violation could never be
+# fixed after the fact and would leave this red forever.
+#
+# Why there is a schedule as well as a push: the push here is a push to ci, which can be quiet
+# for hours, and Pages deploys a bad site commit the moment it lands. The hourly run bounds that
+# gap to an hour whatever the ci traffic is doing. The minute is 17, off the hour, so it is not
+# queued behind everything else that fires at :00. GitHub's scheduler drifts in this account;
+# for a guard that is acceptable, because a late check still catches the commit before anyone
+# would reasonably have noticed it.
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
