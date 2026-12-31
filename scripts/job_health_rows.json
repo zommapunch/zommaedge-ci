@@ -1,8 +1,8 @@
 {
- "generated_from": "zommaedge-dispatcher worker.js, deployed 2026-12-31T05:36:38.391175Z",
- "generated_at": "2026-12-31T05:36:38.686Z",
- "body_sha256": "c7321ca6b6011411257532a6632ae9f8bb7ef0018bf7bfe9154541f704c26797",
- "row_count": 96,
+ "generated_from": "zommaedge-dispatcher worker.js, deployed 2026-12-31T10:29:08.270326Z",
+ "generated_at": "2026-12-31T10:29:08.620Z",
+ "body_sha256": "29a3a502029b311ddc172b23c51d2fe7605a94ad10b914482fef7053d29d01c7",
+ "row_count": 97,
  "rows": [
   {
    "first_seen": "2026-12-30T03:20:27.308Z",
@@ -55,6 +55,21 @@
    "repo_key": "zommaedge-ci",
    "workflow": "gex-push.yml",
    "ist": "14:50",
+   "every": null,
+   "until": null,
+   "dow": null,
+   "dows": null,
+   "dom": null,
+   "prev": false,
+   "handover": false,
+   "always": false
+  },
+  {
+   "first_seen": "2026-12-31T10:29:08.612Z",
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "gex-push.yml",
+   "ist": "14:55",
    "every": null,
    "until": null,
    "dow": null,
@@ -770,7 +785,7 @@
    "always": false
   },
   {
-   "first_seen": "2026-12-31T05:36:38.685Z",
+   "first_seen": "2026-12-31T10:29:08.612Z",
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
    "workflow": "streaks-daily.yml",
@@ -1381,7 +1396,7 @@
    "always": true
   },
   {
-   "first_seen": "2026-12-31T05:36:38.685Z",
+   "first_seen": "2026-12-31T10:29:08.612Z",
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
    "workflow": "gift-nifty.yml",
@@ -1402,7 +1417,7 @@
    "always": false
   },
   {
-   "first_seen": "2026-12-31T05:36:38.685Z",
+   "first_seen": "2026-12-31T10:29:08.612Z",
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
    "workflow": "review-archive.yml",
@@ -1417,7 +1432,7 @@
    "always": false
   },
   {
-   "first_seen": "2026-12-31T05:36:38.685Z",
+   "first_seen": "2026-12-31T10:29:08.612Z",
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
    "workflow": "review-archive.yml",
@@ -1432,7 +1447,7 @@
    "always": false
   },
   {
-   "first_seen": "2026-12-31T05:36:38.685Z",
+   "first_seen": "2026-12-31T10:29:08.612Z",
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
    "workflow": "search-index.yml",
