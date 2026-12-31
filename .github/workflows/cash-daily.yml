@@ -66,6 +66,20 @@ jobs:
             echo "no change"
             exit 0
           fi
+          # Pages rejects any single file over 25 MiB, and it only says so in a Cloudflare build log
+          # after the push has already failed every deploy. The producer is the only place that can
+          # refuse, so this refuses before the commit. pages-limits stays the alarm for what got through.
+          over=""
+          while IFS= read -r f; do
+            if [ -n "$f" ]; then
+              s=$(stat -c%s "$f" 2>/dev/null || echo 0)
+              if [ "$s" -gt 26214400 ]; then over="$over$f ($((s/1048576)) MiB) "; fi
+            fi
+          done <<< "$(git diff --cached --name-only)"
+          if [ -n "$over" ]; then
+            echo "REFUSING: over the 25 MiB Pages limit, and Pages cannot refuse at the build, so the producer refuses here: $over"
+            exit 1
+          fi
           git commit -q -m "NSE cash universe daily bars $(TZ=Asia/Kolkata date +%F)"
           # a plain push: never --force, so a bad tree can only fail, not truncate
           for i in 1 2 3 4; do
