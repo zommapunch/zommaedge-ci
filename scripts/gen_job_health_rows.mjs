@@ -27,6 +27,37 @@ if (i < 0 || j < 0) {
 // The table is a JS object literal (unquoted keys, trailing comments), not JSON.
 const DUE = new Function('return ' + src.slice(i + 'const DUE = '.length, j + 2))();
 
+// A row that was not in the previous snapshot is new today, and judging it over a window that
+// starts before it existed reports its absence as a miss: on 31 Dec, when the window became a
+// rolling 24 hours, world-feed alone contributed 189 fake misses for hours in which its row did
+// not exist. So every row carries first_seen, carried forward from the previous snapshot when the
+// row was already there and stamped now when it is new. job_health judges each row from that
+// instant, never from before it was deployed.
+const prevFile = process.argv[3];
+const prevRows = [];
+let prevGeneratedAt = null;
+if (prevFile && fs.existsSync(prevFile)) {
+  try {
+    const p = JSON.parse(fs.readFileSync(prevFile, 'utf8'));
+    for (const r of (p.rows || [])) prevRows.push(r);
+    prevGeneratedAt = p.generated_at || null;
+  } catch (e) {
+    console.error('previous snapshot unreadable (' + e.message + '): treating every row as new');
+  }
+}
+const rowKey = (r) => [r.repo, r.workflow, r.ist, r.every, r.until, r.dow, (r.dows || []).join(','), r.dom].join('|');
+const nowIso = new Date().toISOString();
+const seenBefore = new Map();
+for (const r of prevRows) {
+  const k = rowKey(r);
+  if (!seenBefore.has(k)) {
+    // A snapshot written before first_seen existed still tells us the row was deployed by then,
+    // so its own generated_at is the floor for that row - not today's date, which would hide
+    // yesterday's real misses, and not now, which would judge it over hours it did not exist.
+    seenBefore.set(k, r.first_seen || prevGeneratedAt || null);
+  }
+}
+
 const rows = DUE.map((r) => {
   const repo = String(r.repo || '');
   return {
@@ -47,6 +78,13 @@ const rows = DUE.map((r) => {
     handover: r.dispatchWhileRunning === true,
     always: r.always === true,
   };
+}).map((r) => {
+  const k = rowKey(r);
+  const carried = seenBefore.get(k);
+  // A previous snapshot written before first_seen existed has no stamp for the row, so the row is
+  // treated as new rather than judged back to the start of the window: one quiet window is better
+  // than a burst of misses for hours the row did not exist.
+  return Object.assign({ first_seen: carried || nowIso }, r);
 });
 
 const doc = {
