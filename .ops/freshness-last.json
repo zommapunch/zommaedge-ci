@@ -7,7 +7,7 @@
   "delscreen.json :: STALE 4 session(s)",
   "fiihist/fii_history.json :: STALE 1 session(s)",
   "gift/gift-hist.json :: STALE 2 session(s)",
-  "gift/gift.json :: STALE print 28 Dec 09:53 is 4137 min old (limit 45)",
+  "gift/gift.json :: STALE print 28 Dec 09:53 is 4140 min old (limit 45)",
   "oi/buildup-base.json :: STALE 8 day(s)",
   "term/d/NIFTY.json :: STALE 1 day(s)",
   "term/nfut/NIFTY.json :: STALE 4 session(s)",
@@ -16,5 +16,5 @@
   "term/stk15/manifest.json :: STALE 3 session(s)",
   "term/stk15scan/index.json :: STALE 3 session(s)"
  ],
- "at": "2026-12-31T01:19:58.564453Z"
+ "at": "2026-12-31T01:22:52.924923Z"
 }
