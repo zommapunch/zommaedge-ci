@@ -75,6 +75,11 @@ REPO_NAMES = {"zommaedge-ci": "zommapunch/zommaedge-ci",
               "zommaedge": "zommapunch/zommaedge"}
 
 
+# A committed snapshot is only the deployed schedule if it is recent. Older than this and
+# the check refuses to judge rather than reporting a stale table as a live verdict.
+SNAPSHOT_MAX_HOURS = 24
+
+
 def load_rows():
     """(rows, repos, generated_from, body_sha256, row_count) from the generated table."""
     try:
@@ -116,6 +121,28 @@ def load_rows():
         print("job_health_rows.json has no rows: refusing to judge an empty schedule.",
               file=sys.stderr)
         raise SystemExit(2)
+    # A committed snapshot is only the schedule if it was generated from the body that is
+    # actually deployed. When it was not, every verdict below is about a table that may no
+    # longer exist - and it reads exactly like a live alarm, which is how a red list can sit
+    # for a day with nobody able to act on it. Refuse instead, and say which file is stale.
+    gen_at = str(doc.get("generated_at") or "")
+    try:
+        gen_dt = dt.datetime.fromisoformat(gen_at.replace("Z", "+00:00"))
+    except Exception:
+        gen_dt = None
+    if gen_dt is None:
+        print("snapshot stale, cannot judge: scripts/job_health_rows.json carries no readable "
+              "generated_at (" + (gen_at or "missing") + "). Regenerate it from the deployed "
+              "Worker body with scripts/gen_job_health_rows.mjs.", file=sys.stderr)
+        raise SystemExit(3)
+    age_h = (dt.datetime.now(dt.timezone.utc) - gen_dt).total_seconds() / 3600.0
+    if age_h > SNAPSHOT_MAX_HOURS:
+        print("snapshot stale, cannot judge: scripts/job_health_rows.json was generated at "
+              + gen_at + " (%.1f hours ago, limit %d) from %s. It is not the deployed schedule, "
+              "so any missing start below would be a verdict on a table that may have changed. "
+              "Regenerate it from the deployed Worker body with scripts/gen_job_health_rows.mjs."
+              % (age_h, SNAPSHOT_MAX_HOURS, doc.get("generated_from", "?")), file=sys.stderr)
+        raise SystemExit(3)
     return (rows, repos, doc.get("generated_from", "?"),
             doc.get("body_sha256", ""), doc.get("row_count", len(rows)))
 
@@ -646,7 +673,13 @@ def main():
                 if pd.isoweekday() > 5 or pd.isoformat() in holidays:
                     continue
             for slot in slots_for(row, day):
-                if slot > now or slot < DEPLOYED_AT:
+                # A slot before the window start is not in this check's scope. The window is
+                # 08:00 IST on the previous weekday to now, and slots_for expands a row across
+                # whole days, so a row that runs from 00:00 contributes its overnight slots to
+                # a window that begins at 08:00. On 31 Dec that was 37 of the 45 reported
+                # misses, and the one real item - a row rejected with a 422 because its
+                # workflow no longer accepts the input it sends - was invisible inside them.
+                if slot > now or slot < DEPLOYED_AT or slot < since:
                     continue
                 hit = None
                 # The Worker skips a row when its workflow already has a run in progress
