@@ -237,6 +237,25 @@ def slots_for(row, day):
     return out
 
 
+def covers_slot(run, slot):
+    """Was this run ALIVE at `slot`?
+
+    The Worker skips a row while its workflow has a run in progress, so a run that was
+    running at the slot IS that row's work being done. The question has to be asked about
+    the slot, not about now: the check usually runs after the loops have finished, and
+    asking "is it in progress now" turned every correct skip into a miss - on 31 Dec that
+    was 39 of 40. A run still in progress at check time still covers the slot; so does one
+    that ended after it.
+    """
+    if not run or run.get("created") is None:
+        return False
+    if run["created"] >= slot:
+        return False
+    if run.get("status") == "in_progress":
+        return True
+    return bool(run.get("updated") and run["updated"] >= slot)
+
+
 def never_started(run, now, limit_min=10):
     """A run that was created but never started is not a start.
 
@@ -620,6 +639,7 @@ def main():
 
     # One API call per (repo, workflow), then judge every slot against it.
     cache, missing, untested = {}, [], []
+    suppressed = [0]   # slots a run alive at the slot covered: by design, not misses
     wf_exists = {}                   # (repo_key, workflow) -> True/False/None, asked once
     absent_pairs = set()             # (repo_key, workflow) with no file in that repo at all
 
@@ -710,11 +730,18 @@ def main():
                     if slot <= r["created"] <= slot + tol:
                         hit = r
                         break
-                    if (live_run_counts and r["created"] < slot
-                            and r.get("status") == "in_progress"):
+                    # A run covers the slot if it was ALIVE AT IT, not only if it is alive
+                    # now: the check usually runs after the loops have finished, so asking
+                    # for status == in_progress at check time counted every correct skip as a
+                    # miss. On 31 Dec that was 39 of 40 - the 11:30 contrib-live run ended
+                    # 15:40:47, the 11:30 gex run 15:45:04, the 12:55 term-intraday run
+                    # 15:58:05 and oirec #3 15:26:51, each covering its own later slots.
+                    if live_run_counts and covers_slot(r, slot):
                         hit = r
+                        suppressed[0] += 1
                         print(f"{slot.strftime('%H:%M')} satisfied by the "
-                              f"{r['created'].astimezone(IST).strftime('%H:%M')} run still in progress")
+                              f"{r['created'].astimezone(IST).strftime('%H:%M')} run, alive until "
+                              f"{r['updated'].astimezone(IST).strftime('%H:%M')}")
                         break
                 # A row repointed to another repo mid-window still fired that day, just in
                 # the other repo. Without this, every repoint day reads as a dozen misses for
@@ -763,8 +790,7 @@ def main():
                             continue
                         for r in other:
                             if slot <= r["created"] <= slot + tol or (
-                                    live_run_counts and r["created"] < slot
-                                    and r.get("status") == "in_progress"):
+                                    live_run_counts and covers_slot(r, slot)):
                                 hit = r
                                 print(f"{slot.strftime('%H:%M')} found in "
                                       f"{REPOS[other_key]}, not in {REPOS[repo_key]}: "
@@ -857,7 +883,8 @@ def main():
                      f"in {b['repo']} - before the rows moved to ci, no current row is homed "
                      f"there, so this is not alarmed and needs no one")
     if by_wf:
-        lines.append(f"dispatcher health (run level): {len(missing)} expected start(s) did not fire")
+        lines.append(f"dispatcher health (run level): {len(missing)} expected start(s) did not fire, "
+                     f"{suppressed[0]} slot(s) suppressed by design (a run was alive at the slot)")
         for k in sorted(by_wf):
             slots = by_wf[k]
             shown = ", ".join(slots[:4]) + (f" (+{len(slots) - 4} more)" if len(slots) > 4 else "")
