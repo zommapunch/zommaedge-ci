@@ -27,6 +27,12 @@ name: Asset version guard
 # would reasonably have noticed it.
 
 on:
+  # workflow_dispatch is what the Worker row uses. Without it GitHub answers a dispatch
+  # POST with 404 "Workflow does not have workflow_dispatch trigger", creates no run, and
+  # nothing anywhere says so: the row looks deployed and fires into nothing. This file had
+  # only push/pull_request/schedule until 31 Dec 2026, which is why the 07:20 row produced
+  # no run at the 19:20 or 20:20 slots.
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -34,8 +40,9 @@ on:
   # stopped drifting - but it has never produced a schedule run in this account. Zero
   # schedule-event runs at the 10:17Z and 11:17Z slots on 31 Dec 2026, the first two after
   # it was added, while every one of its runs that day was a push. Do not rely on it: the
-  # guaranteed start is the Cloudflare Worker row asset-version-guard, 07:17 every 60 until
-  # 23:17 IST (deployed 31 Dec 2026 11:28:44Z).
+  # guaranteed start is the Cloudflare Worker row asset-version-guard, 07:20 every 60 until
+  # 23:20 IST (07:17 could never fire - the Worker's cron is */5 and an every-row must start
+  # on the grid - so the row moved to 07:20 on 31 Dec 2026).
   schedule:
     - cron: "17 * * * *"
 
