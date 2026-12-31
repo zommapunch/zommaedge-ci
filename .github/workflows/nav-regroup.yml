@@ -1,0 +1,60 @@
+name: Nav regroup (one-off)
+
+# One dispatch, then delete this file. It swaps the single nav order in the site's
+# assets/site.js for the four-section list staged in assets/nav_block.txt, stamps
+# the shared asset token on every page in the same commit (the rule
+# scripts/asset_version.py states), checks the JS parses, and pushes the result to
+# nav/regroup in the private repo for review. Nothing lands on main from here.
+#
+# Why it lives here: the private repo's publisher token has no workflow scope, so
+# this cannot be a workflow in zommapunch/zommaedge.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nav:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the private repo
+        env:
+          ZO: ${{ secrets.ZO_TOKEN }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --single-branch --branch main "https://x-access-token:${ZO}@github.com/zommapunch/zommaedge.git" /tmp/zo
+
+      - name: Swap the nav order
+        working-directory: /tmp/zo
+        run: |
+          set -euo pipefail
+          grep -c 'var GROUPS = \[' assets/site.js
+          grep -c '"signals.html": "Alerts",' assets/site.js
+          awk '/^  \/\* The one nav order\./ { while ((getline l < "assets/nav_block.txt") > 0) print l; skip = 1; next } skip && /^  \];$/ { skip = 0; next } skip { next } { print }' assets/site.js > site.new
+          mv site.new assets/site.js
+          sed -i 's/"signals.html": "Alerts",/"signals.html": "Fired alerts",/' assets/site.js
+          grep -n 'Fired alerts' assets/site.js
+          wc -l assets/site.js
+
+      - name: Bump the token, check it, parse the file
+        working-directory: /tmp/zo
+        run: |
+          set -euo pipefail
+          python3 scripts/asset_version.py --bump
+          python3 scripts/asset_version.py --check
+          node --check assets/site.js
+
+      - name: Push the branch
+        working-directory: /tmp/zo
+        run: |
+          set -euo pipefail
+          git checkout -b nav/regroup
+          git rm --quiet assets/nav_block.txt .github/workflows/nav-regroup.yml
+          git config user.name "nav-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "nav: four sections, and the two alert pages named for what they do"
+          git push -f origin nav/regroup
