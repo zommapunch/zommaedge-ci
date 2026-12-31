@@ -116,7 +116,7 @@ def load_rows():
         # [repo_key, workflow, ist, every, until, dow, "prev"|None, handover]
         rows.append([key, r["workflow"], r["ist"], r.get("every"), r.get("until"), dow,
                      "prev" if r.get("prev") else None, bool(r.get("handover")),
-                     r.get("dom")])
+                     r.get("dom"), r.get("first_seen")])
     if not rows:
         print("job_health_rows.json has no rows: refusing to judge an empty schedule.",
               file=sys.stderr)
@@ -668,6 +668,17 @@ def main():
         # was a trading day, so a Monday 00:15 slot is not a miss and a Saturday one is
         # the Worker doing its job, not a stray.
         prev_day_row = len(row) > 6 and row[6] == "prev"
+        # A row is judged from the instant it was first deployed, never from before that: the
+        # snapshot stamps first_seen, and a row added today must not be reported missing for
+        # hours yesterday in which it did not exist. On 31 Dec, the day the window became a
+        # rolling 24 hours, world-feed alone would have contributed 189 such misses.
+        row_floor = DEPLOYED_AT
+        if len(row) > 9 and row[9]:
+            try:
+                row_floor = max(row_floor, dt.datetime.fromisoformat(
+                    str(row[9]).replace("Z", "+00:00")))
+            except Exception:
+                pass
         for day in days:
             if prev_day_row:
                 pd = day - dt.timedelta(days=1)
@@ -680,7 +691,7 @@ def main():
                 # Dec, when the window still began at 08:00, that was 37 of the 45 reported
                 # misses, and the one real item - a row rejected with a 422 because its workflow
                 # no longer accepts the input it sends - was invisible inside them.
-                if slot > now or slot < DEPLOYED_AT or slot < since:
+                if slot > now or slot < row_floor or slot < since:
                     continue
                 hit = None
                 # The Worker skips a row when its workflow already has a run in progress
