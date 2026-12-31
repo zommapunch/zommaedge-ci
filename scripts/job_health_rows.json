@@ -1,8 +1,8 @@
 {
- "generated_from": "live_mcx.js",
- "generated_at": "2026-12-31T11:03:23.282Z",
- "body_sha256": "7c6a80278ff72cb242a3f8440e1d4f794a6a76e765f392bc4b5db87ec47a7a67",
- "row_count": 95,
+ "generated_from": "zommaedge-dispatcher worker.js, deployed 2026-12-31T11:28:44.296624Z",
+ "generated_at": "2026-12-31T11:28:44.606Z",
+ "body_sha256": "e866274dce01528c5a7b8fc02d5954e803694e2e426639e663a6d605cfaae8ab",
+ "row_count": 96,
  "rows": [
   {
    "first_seen": "2026-12-30T03:20:27.308Z",
@@ -1555,6 +1555,22 @@
    "handover": false,
    "always": true,
    "coverWindowMin": 10
+  },
+  {
+   "first_seen": "2026-12-31T11:28:44.600Z",
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "asset-version-guard.yml",
+   "ist": "07:17",
+   "every": 60,
+   "until": "23:17",
+   "dow": null,
+   "dows": null,
+   "dom": null,
+   "prev": false,
+   "handover": false,
+   "always": false,
+   "coverWindowMin": 30
   }
  ]
 }
