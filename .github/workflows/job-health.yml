@@ -55,6 +55,67 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: The deployed table, for the rows this check judges
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: f1ea5b541b6457713ea5232247b0a5b7
+        run: |
+          set -uo pipefail
+          # The check judges a row snapshot, and a snapshot is only the schedule if it came from
+          # the body that is deployed. So this reads the live Worker and regenerates the snapshot
+          # before anything is judged: the file in the repo is bookkeeping, not the source of
+          # truth. A missing token or a failed fetch is not silent - the check then judges what is
+          # committed, and job_health refuses a snapshot older than 24 hours rather than dressing
+          # a stale table as a live verdict.
+          if [ -z "${CF_TOKEN}" ]; then
+            echo "no CLOUDFLARE_API_TOKEN secret: judging the committed snapshot"
+            exit 0
+          fi
+          code=$(curl -s -o /tmp/worker.txt -w '%{http_code}' \
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/workers/scripts/zommaedge-dispatcher" \
+            -H "Authorization: Bearer ${CF_TOKEN}")
+          if [ "$code" != "200" ]; then
+            echo "worker body fetch returned $code: judging the committed snapshot"
+            exit 0
+          fi
+          python3 - <<'PY'
+          b = open('/tmp/worker.txt','rb').read()
+          start = b.find(b'name="worker.js"')
+          if start < 0:
+              raise SystemExit("no worker.js part in the response")
+          seg = b[start:]
+          i, j = seg.find(b'\r\n\r\n'), seg.find(b'\n\n')
+          cut = i + 4 if i != -1 and (j == -1 or i < j) else j + 2
+          body = seg[cut:]
+          end = body.rfind(b'\r\n--')
+          if end == -1:
+              end = body.rfind(b'\n--')
+          open('/tmp/worker-body.js','wb').write(body[:end])
+          print('worker body', len(body[:end]), 'bytes')
+          PY
+          node scripts/gen_job_health_rows.mjs /tmp/worker-body.js > /tmp/rows.json
+          python3 - <<'PY'
+          import json
+          d = json.load(open('/tmp/rows.json'))
+          d['generated_from'] = 'zommaedge-dispatcher worker.js, read live at the start of this run'
+          json.dump(d, open('scripts/job_health_rows.json','w'), indent=1)
+          print('rows from the deployed body:', len(d['rows']))
+          PY
+          git add scripts/job_health_rows.json
+          if git diff --cached --quiet; then
+            echo "row snapshot unchanged"
+            exit 0
+          fi
+          git config user.name "job-health-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -q -m "job health rows: regenerated from the deployed body $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          for attempt in 1 2 3; do
+            git pull -q --rebase --autostash origin main || true
+            if git push -q origin HEAD:main; then echo "row snapshot committed"; exit 0; fi
+            sleep $((attempt * 5))
+          done
+          echo "row snapshot NOT committed: push rejected three times (the check still judges the fresh rows)"
+
       - name: Check every expected start against the run history
         env:
           GH_TOKEN_CI: ${{ secrets.GITHUB_TOKEN }}
