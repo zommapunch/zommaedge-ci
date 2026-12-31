@@ -1,3 +1,4 @@
+
 name: Major events calendar weekly
 
 # The dashboard's "what is coming" card reads deliv/events-major.json, built from
@@ -8,6 +9,11 @@ name: Major events calendar weekly
 # No cron on purpose: GitHub cron in these repos fires hours late or not at all,
 # so the Cloudflare dispatcher owns the timing (Mondays, 08:00 IST). The script
 # keeps whatever it could not parse, and the file is never written empty.
+#
+# The record board reads /d/<branch>/<path>, so the row that reads this file reads
+# the deliv BRANCH's events-major.json, not the deliv/ directory on main. Both are
+# written from the same producer output; the branch copy is what the board's stamp
+# comes from, so it has to move whenever the file moves.
 
 on:
   workflow_dispatch:
@@ -64,3 +70,27 @@ jobs:
           fi
           git commit -q -m "Major events calendar $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           git push -q origin HEAD:main
+
+
+      # The board's Events row reads /d/deliv/events-major.json, which the /d/ proxy
+      # resolves to the deliv branch's events-major.json - a flat file at that branch's
+      # root, not the deliv/ path on main. Publishing the file the refresh just wrote,
+      # and nothing else, keeps the board's own stamp in step with the file's asof;
+      # the same worktree pattern deliv-daily uses, so the branch's other files are
+      # untouched.
+      - name: Publish the same file to the deliv branch the board reads
+        run: |
+          set -euo pipefail
+          git config user.name "events-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin deliv
+          git worktree add -q -B deliv /tmp/evwt origin/deliv
+          cp deliv/events-major.json /tmp/evwt/events-major.json
+          cd /tmp/evwt
+          git add events-major.json
+          if git diff --cached --quiet; then
+            echo "deliv branch already carries this file"
+            exit 0
+          fi
+          git commit -q -m "events-major.json $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -q origin deliv
