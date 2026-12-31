@@ -1039,8 +1039,37 @@ def main():
         except Exception:
             pass          # no state yet, or unreadable: send, it is the safe direction
 
+    # He asked on 1 Jan 2027, after a 311-miss dump reached his chat: stop sending
+    # the whole thing. One line, only when something is broken and needs him - what
+    # broke and that it is being handled. The row-by-row report still exists: it is
+    # printed above, it is in the run log, and it is written into the dedupe file as
+    # "detail" for whoever acts on it. The alarm is not quieter, it is aimed.
+    if blind_alarm or blind:
+        short = ("zommaedge: the schedule check cannot see part of the table right now "
+                 "- being handled.")
+    elif by_wf:
+        names = sorted(by_wf)
+        if len(names) == 1:
+            short = (f"zommaedge: {names[0].split('/')[-1]} did not start on schedule "
+                     "- being handled.")
+        else:
+            total = sum(len(v) for v in by_wf.values())
+            short = (f"zommaedge: {total} scheduled starts missed across {len(names)} jobs "
+                     "- being handled.")
+    elif qslots:
+        short = (f"zommaedge: {len(qslots)} scheduled job(s) did not start when they were "
+                 "due - being handled.")
+    elif stalled:
+        short = ("zommaedge: " + ", ".join(sorted(str(s.get("branch") if isinstance(s, dict)
+                                                     else s) for s in stalled))
+                 + " stopped moving - being handled.")
+    elif cal_warn:
+        short = "zommaedge: the holiday calendar needs a look - being handled."
+    else:
+        short = "zommaedge: the schedule check raised an alarm - being handled."
+
     if alarm and token and not a.no_telegram and not repeated:
-        body = urllib.parse.urlencode({"chat_id": TELEGRAM_CHAT, "text": text,
+        body = urllib.parse.urlencode({"chat_id": TELEGRAM_CHAT, "text": short,
                                        "disable_web_page_preview": "true"}).encode()
         try:
             urllib.request.urlopen(
@@ -1050,7 +1079,7 @@ def main():
                 os.makedirs(os.path.dirname(a.dedupe_file) or ".", exist_ok=True)
                 with open(a.dedupe_file, "w", encoding="utf-8") as fh:
                     json.dump({"fingerprint": fingerprint, "at": now.isoformat(),
-                               "blind_set": blind_key}, fh)
+                               "blind_set": blind_key, "detail": text}, fh)
         except Exception as e:
             print(f"telegram send failed: {e}", file=sys.stderr)
 
