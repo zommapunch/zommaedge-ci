@@ -1,0 +1,100 @@
+name: Chart render
+
+# The bot's chart image, on demand. Dispatched by the Cloudflare Worker endpoint
+# (POST /render with X-ZM-Key) carrying symbol, timeframe and chat_id; this job
+# renders and posts so the endpoint can answer at once instead of holding the
+# bot open for a render.
+#
+# Three brakes, all in the poster rather than here, because the Worker keeps no
+# state and a per-isolate limit is theatre:
+#   - a symbol with no minute bars in the recorder index gets a message in the
+#     chat naming the symbols that do have them, not silence and not a failure
+#   - more than 12 runs in 60 minutes gets a refusal message in the chat
+#   - a renderer that exits non-zero, writes no file, or writes under 2 KB posts
+#     nothing and exits 3, so a blank image can never reach him
+on:
+  workflow_dispatch:
+    inputs:
+      symbol:
+        description: "NIFTY or BANKNIFTY (the recorder's minute bars)"
+        required: true
+        type: string
+      timeframe:
+        description: "1m, 5m, 15m, 60m or 1d"
+        required: true
+        type: string
+      chat_id:
+        description: "his chat id"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: chart-render-${{ inputs.chat_id }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: zommapunch/zommaedge
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dependencies
+        # The terminal's renderer drives the real page in Chromium, so the
+        # browser is the dependency, not a nicety: ~400 MB and a minute or two
+        # on a cold run, which is why the job's timeout is 20 minutes.
+        run: |
+          pip install --quiet playwright pillow matplotlib
+          python3 -m playwright install --with-deps chromium
+      - name: Render and post
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          ZM_AUTH_COOKIE: ${{ secrets.ZM_AUTH_COOKIE }}
+          RECEIPT_OUT: /tmp/bot-card-receipt.json
+          WORKFLOW_REPO: zommapunch/zommaedge-ci
+          WORKFLOW_FILE: chart-render.yml
+        run: |
+          printf '%s' "${{ secrets.ZO_TOKEN }}" > /tmp/ghtok
+          chmod 600 /tmp/ghtok
+          export GH_TOKEN_FILE=/tmp/ghtok
+          python3 scripts/bot_card_post.py --mode chart \
+            --symbol "${{ inputs.symbol }}" \
+            --timeframe "${{ inputs.timeframe }}" \
+            --chat-id "${{ inputs.chat_id }}" \
+            --out /tmp/bot-card.png
+      - name: Leave the receipt on the alerts branch
+        if: always()
+        run: |
+          git config user.name "bot-card"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin alerts || true
+          rm -rf /tmp/awt
+          git worktree add -q -B alerts /tmp/awt origin/alerts || exit 0
+          day=$(TZ=Asia/Kolkata date +%F)
+          if [ -f /tmp/bot-card-receipt.json ]; then
+            cp /tmp/bot-card-receipt.json "/tmp/awt/chart-render-$day.json"
+          else
+            printf '{"date":"%s","ok":false,"why":"no receipt written"}\n' "$day" \
+              > "/tmp/awt/chart-render-$day.json"
+          fi
+          cd /tmp/awt
+          git add -A
+          if git diff --cached --quiet; then echo "receipt unchanged"; exit 0; fi
+          git commit -q -m "chart render receipt $day"
+          for i in 1 2 3; do
+            git pull -q --rebase --autostash origin alerts || true
+            if git push -q origin alerts; then echo "receipt pushed"; exit 0; fi
+            sleep $((i * 3))
+          done
+          echo "could not push the receipt"
