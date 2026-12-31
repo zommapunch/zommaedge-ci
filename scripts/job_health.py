@@ -116,7 +116,7 @@ def load_rows():
         # [repo_key, workflow, ist, every, until, dow, "prev"|None, handover]
         rows.append([key, r["workflow"], r["ist"], r.get("every"), r.get("until"), dow,
                      "prev" if r.get("prev") else None, bool(r.get("handover")),
-                     r.get("dom"), r.get("first_seen")])
+                     r.get("dom"), r.get("first_seen"), r.get("coverWindowMin")])
     if not rows:
         print("job_health_rows.json has no rows: refusing to judge an empty schedule.",
               file=sys.stderr)
@@ -640,6 +640,7 @@ def main():
     # One API call per (repo, workflow), then judge every slot against it.
     cache, missing, untested = {}, [], []
     suppressed = [0]   # slots a run alive at the slot covered: by design, not misses
+    sup_detail = []    # each of those, named, so a suppression never disappears silently
     wf_exists = {}                   # (repo_key, workflow) -> True/False/None, asked once
     absent_pairs = set()             # (repo_key, workflow) with no file in that repo at all
 
@@ -806,6 +807,29 @@ def main():
                     nj_unreadable[f"{repo_key}/{wf}"] = other_unreadable
                     continue
                 if hit is None:
+                    # The Worker's second skip rule (body: recent_success): a row is skipped when
+                    # its workflow's last run SUCCEEDED within the row's own coverWindowMin. The
+                    # checker modelled already_running and not this, so on 31 Dec both remaining
+                    # "misses" were correct skips - oi-weekly 16:10 behind a 15:47 success 22
+                    # minutes earlier (window 120), oi-chain 30 Dec 20:00 behind a 19:30 success
+                    # (window 60). Any new skip rule the Worker grows has to be taught here too.
+                    #
+                    # A row whose snapshot carries no window is treated as zero - no
+                    # suppression - so a missing field fails towards reporting, not silence.
+                    win = row[10] if len(row) > 10 and isinstance(row[10], (int, float)) else 0
+                    if win > 0:
+                        recent = [r for r in runs
+                                  if r.get("conclusion") == "success"
+                                  and r["created"] <= slot
+                                  and (slot - r["created"]).total_seconds() < win * 60]
+                        if recent:
+                            best = max(recent, key=lambda r: r["created"])
+                            age = int((slot - best["created"]).total_seconds() // 60)
+                            suppressed[0] += 1
+                            sup_detail.append(
+                                f"{repo_key}/{wf} {slot.strftime('%a %d %b %H:%M')}: suppressed, "
+                                f"success {age} min old, window {win} min")
+                            continue
                     missing.append({"repo": repo_key, "workflow": wf,
                                     "slot": slot.strftime("%a %d %b %H:%M IST")})
 
@@ -890,6 +914,8 @@ def main():
             shown = ", ".join(slots[:4]) + (f" (+{len(slots) - 4} more)" if len(slots) > 4 else "")
             lines.append(f"- {k}: {len(slots)} missing - {shown}")
         lines.append(f"window: {since.strftime('%a %d %b %H:%M IST')} to {now.strftime('%a %d %b %H:%M IST')}")
+        for d in sup_detail:
+            lines.append("- " + d)
         lines.append("a missing start means the row did not fire: the Worker, its token, or that row.")
 
     if qslots:
@@ -923,7 +949,10 @@ def main():
     # thing you want to know on a bad morning. The exit code was already the worse of the two.
     span = f"{since.strftime('%a %d %b %H:%M IST')} to {now.strftime('%a %d %b %H:%M IST')}"
     if not by_wf and not qslots and not a.liveness_only and not closed:
-        lines.append(f"dispatcher health ok: every expected start fired in the window {span}")
+        lines.append(f"dispatcher health ok: every expected start fired in the window {span}"
+                     f" ({suppressed[0]} slot(s) suppressed by design)")
+        for d in sup_detail:
+            lines.append("- " + d)
     if closed:
         if closed not in lines:
             lines.append(closed)
