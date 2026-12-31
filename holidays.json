@@ -1,6 +1,6 @@
 {
  "source": "https://www.nseindia.com/resources/exchange-communication-holidays",
- "source_secondary": "NSE circular NSE/CMTR/78111 (Circular Ref. No. 173/2026) dated 22 December 2026, 'Trading holidays for the calendar year 2027', capital market segment; the 2026 dates came from NSE circular NSE/CMTR/71775 dated 12 Dec 2025",
+ "source_secondary": "NSE circular NSE/CMTR/78111 (Circular Ref. No. 173/2026) dated 22 December 2026, 'Trading holidays for the calendar year 2027', capital market segment; the 2026 dates came from NSE circular NSE/CMTR/71775 dated 12 Dec 2025. Cross-checked on 31 Dec 2026 against NSE F&O Circular Ref. No. 179/2026 and BSE notice 20261222-8, both dated 22 December 2026: all three carry the identical ten 2027 weekday dates, and the F&O holiday list is the same as the cash one, so these entries hold for both segments.",
  "segment": "CM",
  "read_on": "2026-12-25",
  "valid_through": "2027-12-31",
