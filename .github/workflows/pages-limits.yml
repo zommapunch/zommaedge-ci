@@ -1,0 +1,246 @@
+name: Pages limits
+
+# The two numbers a Cloudflare Pages deployment cannot exceed: 20,000 files, and 25 MiB
+# for any single file. Both have bitten, and both bit silently.
+#
+# 30 Dec 11:34: a killed sweep committed a 35.4 MB scan/hist.json to main. Every deploy
+# after it failed at "Pages only supports files up to 25 MiB in size" for thirty-five
+# minutes while the site kept serving the previous build. Nothing said so: a failed
+# Cloudflare build writes to a log nobody opens, and the site looks fine because it is
+# still the last good build.
+#
+# 27 Dec: adding the const branch to the build loop took the deployment to about 24,500
+# files and every build failed at the 20,000 limit. That one was caught by reading a log.
+#
+# This job reads the size and the count from the repository, which is where the offending
+# file appears the moment it is pushed - before the build that would fail on it, not after.
+# It names the file, its size and the limit, and it says it on Telegram once per change of
+# the set, not once per run.
+#
+# What it is not: it cannot stop the build. Pages starts building on the push, so the only
+# place that can refuse a file is the job that writes it. This is the alarm; the refusal
+# belongs at the producer, and the producer that made the 35.4 MB file is gone (scan-yahoo-
+# fund-hist.yml, split on 30 Dec; its history half now publishes to the scan branch).
+#
+# Dispatch only: the dispatcher Worker owns the start.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'check even if no branch has moved since the last check'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write          # to remember the last set that was sent, in this repo
+
+concurrency:
+  group: pages-limits
+  cancel-in-progress: false
+
+env:
+  # The branches the build command bakes into dist/d/<branch>, copied from the build
+  # command as read from the dashboard on 25 Dec. main is the site itself.
+  BAKED: main deliv oihist oi oirec term term1m cash fiihist scans weeks world book alerts
+  # Pages: 25 MiB per file, 20,000 files per deployment.
+  FILE_LIMIT: '26214400'
+  FILE_WARN: '20971520'
+  # The file-count shelf the site owner set: the fallback trim gets taken at 19,500.
+  COUNT_SHELF: '19500'
+  COUNT_LIMIT: '20000'
+
+jobs:
+  limits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: This repo, for the last set that was sent
+        uses: actions/checkout@v4
+        with:
+          path: state
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Size and count, branch by branch
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -u
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, urllib.request
+
+          REPO = "zommapunch/zommaedge"
+          TOKEN = os.environ["GH_TOKEN"]
+          BAKED = os.environ["BAKED"].split()
+          FILE_LIMIT = int(os.environ["FILE_LIMIT"])
+          FILE_WARN = int(os.environ["FILE_WARN"])
+          COUNT_SHELF = int(os.environ["COUNT_SHELF"])
+          COUNT_LIMIT = int(os.environ["COUNT_LIMIT"])
+          FORCE = (os.environ.get("FORCE") or "").lower() == "true"
+
+          def api(path):
+              req = urllib.request.Request(
+                  "https://api.github.com/repos/" + REPO + "/" + path,
+                  headers={"Authorization": "Bearer " + TOKEN,
+                           "Accept": "application/vnd.github+json",
+                           "X-GitHub-Api-Version": "2022-11-28",
+                           "User-Agent": "zommaedge-pages-limits"})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  return json.load(r)
+
+          # One call for every branch head, so a quiet tick costs one request and exits.
+          refs = api("git/matching-refs/heads/")
+          heads = {}
+          for ref in refs:
+              name = ref["ref"].split("/heads/", 1)[1]
+              if name in BAKED:
+                  heads[name] = ref["object"]["sha"]
+          missing = [b for b in BAKED if b not in heads]
+          digest = hashlib.sha1("".join(b + "=" + heads.get(b, "-") for b in BAKED).encode()).hexdigest()
+
+          state = pathlib.Path("state/.ops/pages-limits-last.json")
+          try:
+              last = json.loads(state.read_text())
+          except Exception:
+              last = {}
+
+          if not FORCE and last.get("digest") == digest:
+              print("no baked branch has moved since the last check (%s); nothing to read" % digest[:12])
+              print("count then %s, red %d" % (last.get("count"), len(last.get("red") or [])))
+              pathlib.Path("/tmp/limits.json").write_text(json.dumps(
+                  {"digest": digest, "unchanged": True, "red": last.get("red") or [],
+                   "warn": last.get("warn") or [], "count": last.get("count")}))
+              raise SystemExit(0)
+
+          total = 0
+          red, warn, per_branch = [], [], []
+          for b in BAKED:
+              if b not in heads:
+                  red.append("%s :: branch missing - the build command bakes it and it is not there" % b)
+                  continue
+              tree = api("git/trees/%s?recursive=1" % heads[b])
+              blobs = [t for t in tree.get("tree", []) if t.get("type") == "blob"]
+              total += len(blobs)
+              per_branch.append((b, len(blobs), round(sum(t.get("size", 0) for t in blobs) / 1048576.0, 1)))
+              for t in blobs:
+                  size = t.get("size", 0)
+                  if size > FILE_LIMIT:
+                      red.append("%s/%s :: %.1f MB, limit 25 MiB" % (b, t["path"], size / 1048576.0))
+                  elif size > FILE_WARN:
+                      warn.append("%s/%s :: %.1f MB, 25 MiB is the limit" % (b, t["path"], size / 1048576.0))
+              if tree.get("truncated"):
+                  warn.append("%s :: tree listing truncated, the count for this branch is a floor" % b)
+
+          if total > COUNT_LIMIT:
+              red.append("deployment :: %d files across the baked branches, limit 20,000" % total)
+          elif total > COUNT_SHELF:
+              warn.append("deployment :: %d files, the fallback trim is due at 19,500" % total)
+
+          print("files across the %d baked branches: %d (a deployment counts these plus build artifacts)"
+                % (len(BAKED), total))
+          for b, n, mb in per_branch:
+              print("  %-8s %6d files  %7.1f MiB" % (b, n, mb))
+          print("red %d, warn %d" % (len(red), len(warn)))
+          for r in red:
+              print("RED  " + r)
+          for w in warn:
+              print("WARN " + w)
+
+          summary = pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a") as f:
+              f.write("## Pages limits\n\n")
+              f.write("`%d` files across %d baked branches\n\n" % (total, len(BAKED)))
+              f.write("| branch | files | MiB |\n|---|---|---|\n")
+              for b, n, mb in per_branch:
+                  f.write("| %s | %d | %.1f |\n" % (b, n, mb))
+              if red or warn:
+                  f.write("\n```\n" + "\n".join(red + warn) + "\n```\n")
+
+          pathlib.Path("/tmp/limits.json").write_text(json.dumps(
+              {"digest": digest, "count": total, "red": red, "warn": warn,
+               "branches": {b: n for b, n, _ in per_branch}, "missing": missing}))
+          raise SystemExit(1 if red else 0)
+          PY
+
+      - name: Say it when the set changes
+        if: always()
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT: "7869346507"
+        run: |
+          set -u
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.parse, urllib.request
+
+          try:
+              now = json.load(open("/tmp/limits.json"))
+          except Exception as e:
+              print("no result to report: %s" % e)
+              raise SystemExit(0)
+          if now.get("unchanged"):
+              print("unchanged since the last check: not sent")
+              raise SystemExit(0)
+
+          red = sorted(now.get("red") or [])
+          warn = sorted(now.get("warn") or [])
+          state = pathlib.Path("state/.ops/pages-limits-last.json")
+          try:
+              last = json.loads(state.read_text())
+          except Exception:
+              last = {}
+          last_red = sorted(last.get("red") or [])
+
+          if red:
+              lines = ["zomma edge pages: %d file(s) the build cannot take" % len(red)]
+              for r in red[:6]:
+                  lines.append("· " + r)
+              if len(red) > 6:
+                  lines.append("… %d more in the run summary" % (len(red) - 6))
+              if last_red and last_red != red:
+                  lines.append("was: " + "; ".join(last_red[:3]))
+          elif last_red:
+              lines = ["zomma edge pages: clear - %d file(s) over the limit are gone" % len(last_red)]
+          else:
+              print("nothing red and nothing was red: not sent")
+              lines = None
+
+          if lines:
+              text = "\n".join(lines)
+              token = os.environ.get("TELEGRAM_TOKEN") or ""
+              if token:
+                  body = urllib.parse.urlencode({
+                      "chat_id": os.environ.get("TELEGRAM_CHAT") or "7869346507",
+                      "text": text, "disable_web_page_preview": "true"}).encode()
+                  try:
+                      urllib.request.urlopen(urllib.request.Request(
+                          "https://api.telegram.org/bot" + token + "/sendMessage", data=body),
+                          timeout=30)
+                      print("sent")
+                  except Exception as e:
+                      print("telegram send failed: %s" % e)
+              else:
+                  print("no TELEGRAM_TOKEN; would send:\n" + text)
+
+          state.parent.mkdir(parents=True, exist_ok=True)
+          state.write_text(json.dumps({"digest": now.get("digest"), "count": now.get("count"),
+                                       "red": red, "warn": warn}, indent=1))
+          PY
+          cd state
+          if [ -z "$(git status --porcelain -- .ops/pages-limits-last.json)" ]; then
+            echo "state unchanged - nothing to commit"
+            exit 0
+          fi
+          git config user.name "pages-limits-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add .ops/pages-limits-last.json
+          git commit -q -m "pages-limits: last set sent $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          for attempt in 1 2 3; do
+            git push -q origin HEAD:main && break
+            sleep 3
+          done
+          echo "state committed"
