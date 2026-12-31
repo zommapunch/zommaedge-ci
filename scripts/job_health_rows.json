@@ -1,7 +1,7 @@
 {
- "generated_from": "zommaedge-dispatcher worker.js, deployed 2026-12-31T12:57:03.340201Z",
- "generated_at": "2026-12-31T12:57:03.630Z",
- "body_sha256": "e3d29c4c747fb4d24b8e83a4501d096fc2090b8ecd36761964505dc59b8d0b3c",
+ "generated_from": "zommaedge-dispatcher worker.js, deployed 2026-12-31T18:36:40.719133Z",
+ "generated_at": "2026-12-31T18:36:41.014Z",
+ "body_sha256": "8603f3e61d63502a65f6a034129c7a02127e52b9b4ce8b1243134a9117334cf6",
  "row_count": 96,
  "rows": [
   {
