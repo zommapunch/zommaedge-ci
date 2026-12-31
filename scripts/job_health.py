@@ -890,18 +890,19 @@ def main():
             lines.append(f"- {b['branch']} ({b['writer']}): {b['error']}")
         lines.append("this is not 'all fine' - those pipelines are unmonitored until the read works again")
 
-    if len(lines) == 1:            # the judged line and nothing else to say
-        span = f"{since.strftime('%a %d %b %H:%M IST')} to {now.strftime('%a %d %b %H:%M IST')}"
-        if closed:
+    # Both halves are always reported, each with its own line. The old shape printed the
+    # liveness section only when the run-level count was clean, so on 31 Dec a red alarm said
+    # nothing at all about whether the tape recorder was alive - and the tape being alive is the
+    # thing you want to know on a bad morning. The exit code was already the worse of the two.
+    span = f"{since.strftime('%a %d %b %H:%M IST')} to {now.strftime('%a %d %b %H:%M IST')}"
+    if not by_wf and not qslots and not a.liveness_only and not closed:
+        lines.append(f"dispatcher health ok: every expected start fired in the window {span}")
+    if closed:
+        if closed not in lines:
             lines.append(closed)
-        elif a.liveness_only:
-            lines.append(f"pipeline liveness ok at {now.strftime('%a %d %b %H:%M IST')}: "
-                         f"every session branch that should be moving is moving")
-        else:
-            lines.append(f"dispatcher health ok: every expected start fired in the window {span}, "
-                         f"and every session branch that should be moving is moving")
-    elif closed:
-        lines.append(closed)
+    elif not stalled and not blind:
+        lines.append(f"pipeline liveness ok at {now.strftime('%H:%M IST')}: every session branch "
+                     f"that should be moving is moving")
 
     if cal_warn:
         lines.append("holiday calendar: " + "; ".join(cal_warn))
