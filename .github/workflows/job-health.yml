@@ -93,7 +93,10 @@ jobs:
           open('/tmp/worker-body.js','wb').write(body[:end])
           print('worker body', len(body[:end]), 'bytes')
           PY
-          node scripts/gen_job_health_rows.mjs /tmp/worker-body.js > /tmp/rows.json
+          # The committed snapshot is passed as the previous one, so every row keeps the instant it
+          # was first seen and a row added today is not judged over hours it did not exist.
+          cp scripts/job_health_rows.json /tmp/rows-prev.json 2>/dev/null || true
+          node scripts/gen_job_health_rows.mjs /tmp/worker-body.js /tmp/rows-prev.json > /tmp/rows.json
           python3 - <<'PY'
           import json
           d = json.load(open('/tmp/rows.json'))
