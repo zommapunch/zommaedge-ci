@@ -39,4 +39,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.ZO_TOKEN }}
         run: |
           set -euo pipefail
+          # --out is a directory and the script does not create it: on the first run this
+          # step died on FileNotFoundError /tmp/zaout/world.json and published nothing
+          mkdir -p /tmp/zaout
           python3 scripts/world_fetch.py --out /tmp/zaout --publish
