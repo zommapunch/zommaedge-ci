@@ -74,7 +74,6 @@ jobs:
           esac
       - name: Keep the state that stops a second message for the same session
         if: steps.market_hours.outputs.skip != 'true'
-      - name: Keep the state that stops a second message for the same session
         run: |
           export GITHUB_REPOSITORY=zommapunch/zommaedge
           git config user.name "scan-bot"
