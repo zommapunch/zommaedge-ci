@@ -50,7 +50,7 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "HOLDING THE PUBLISH: $(TZ=Asia/Kolkata date '+%F %H:%M %Z') is inside the session (Mon-Fri 09:15-15:30 IST)."
             echo "A main push starts a Pages build and /d/ answers 404 while it runs, so the steps that push main are skipped."
-            echo "Nothing is lost: the next start after the close redoes this work and publishes it."
+            echo "Held until the next start: 21:40 IST, which redoes this work and publishes it."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
             echo "outside the session ($(TZ=Asia/Kolkata date '+%F %H:%M %Z'), dow $ist_dow): the publish steps run"
