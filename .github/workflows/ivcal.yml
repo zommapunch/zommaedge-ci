@@ -1,7 +1,7 @@
 name: IV calendar
 
 # ivcal/data.json on main: the event-IV calendar behind the IV page.
-# Ran only from the agent's 19:15 wake until now.
+# Runs from the dispatcher Worker's ivcal row at 21:15 IST; before 31 Dec 2026 it ran from the agent's 19:15 wake.
 #
 # A day input lets a manual run target a past session; without it the workflow
 # refuses to run on a weekend or an NSE holiday.
@@ -11,8 +11,8 @@ name: IV calendar
 # and does the same work from a repo that can start. The schedule block is gone on purpose:
 # the times here were written as IST and GitHub reads them as UTC ("15 19" = 00:45 IST),
 # and a GitHub cron on this repo fires about three times a day at random minutes. The
-# The dispatcher Worker's DUE rows own the slots: scan-iv 20:35, ivcal 19:15,
-# straddle 20:30, record 20:45 IST.
+# The dispatcher Worker's DUE rows own the slots: ivcal 21:15, straddle 21:15,
+# scan-iv 21:45, record 21:45 IST (deployed table, 31 Dec 2026).
 
 on:
   workflow_dispatch:
