@@ -56,5 +56,19 @@ jobs:
           git config user.name "review-archive"
           git config user.email "agent@instinct.com"
           git add scans/review-archive.json
+          # Pages rejects any single file over 25 MiB, and it only says so in a Cloudflare build log
+          # after the push has already failed every deploy. The producer is the only place that can
+          # refuse, so this refuses before the commit. pages-limits stays the alarm for what got through.
+          over=""
+          while IFS= read -r f; do
+            if [ -n "$f" ]; then
+              s=$(stat -c%s "$f" 2>/dev/null || echo 0)
+              if [ "$s" -gt 26214400 ]; then over="$over$f ($((s/1048576)) MiB) "; fi
+            fi
+          done <<< "$(git diff --cached --name-only)"
+          if [ -n "$over" ]; then
+            echo "REFUSING: over the 25 MiB Pages limit, and Pages cannot refuse at the build, so the producer refuses here: $over"
+            exit 1
+          fi
           git commit -q -m "Review archive: $(python3 -c "import json;d=json.load(open('scans/review-archive.json'));print(d['sessions'][-1]['d'], len(d['sessions']), 'sessions')")"
           git push
