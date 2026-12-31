@@ -1,0 +1,49 @@
+name: Search index
+
+# search-index.json is what the search box reads to find a section or a word on
+# a page, not only a page name. It is generated from the pages themselves
+# (scripts/search_index.py), so it goes stale whenever a page gains a heading or
+# a tool. This rebuilds it once a night and commits it only when it changed.
+#
+# Migrated to zommaedge-ci on 31 Dec 2026: the nightly cron lived in the private repo,
+# whose Actions have been blocked since 28 Dec, so the search box had been reading an
+# index built on 28 Dec. The work is unchanged; the checkout is explicit because this
+# repo is not the site repo. It prints only whether the index changed and what the push
+# did - no token, chat id or account number.
+on:
+  # Dispatch only: the dispatcher Worker owns the nightly start (01:50 IST).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: search-index
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            assets
+            scripts
+      - name: Rebuild the index from the pages
+        run: |
+          set -euo pipefail
+          python3 scripts/search_index.py
+          if git diff --quiet -- search-index.json; then
+            echo "search-index.json is already current"
+            exit 0
+          fi
+          git -c user.name="index-bot" -c user.email="actions@users.noreply.github.com" \
+            commit -q -m "Search index: rebuilt from the pages" -- search-index.json
+          git push -q origin HEAD:main || echo "push failed; the next run retries"
