@@ -1,0 +1,20 @@
+{
+ "red": [
+  "deliv/fii.json :: STALE 1 session(s)",
+  "deliv/mmi_history.json :: STALE 1 session(s)",
+  "deliv/mtf.json :: STALE 1 session(s)",
+  "deliv/signals.json :: STALE 1 session(s)",
+  "delscreen.json :: STALE 4 session(s)",
+  "fiihist/fii_history.json :: STALE 1 session(s)",
+  "gift/gift-hist.json :: STALE 2 session(s)",
+  "gift/gift.json :: STALE print 28 Dec 09:53 is 4137 min old (limit 45)",
+  "oi/buildup-base.json :: STALE 8 day(s)",
+  "term/d/NIFTY.json :: STALE 1 day(s)",
+  "term/nfut/NIFTY.json :: STALE 4 session(s)",
+  "term/nfut/checks.json :: STALE 3 session(s)",
+  "term/opt/index.json :: STALE 4 session(s)",
+  "term/stk15/manifest.json :: STALE 3 session(s)",
+  "term/stk15scan/index.json :: STALE 3 session(s)"
+ ],
+ "at": "2026-12-31T01:19:58.564453Z"
+}
