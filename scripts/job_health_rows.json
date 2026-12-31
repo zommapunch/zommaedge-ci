@@ -1,7 +1,7 @@
 {
- "generated_from": "zommaedge-dispatcher worker.js, deployed 2026-12-31T11:28:44.296624Z",
- "generated_at": "2026-12-31T11:28:44.606Z",
- "body_sha256": "e866274dce01528c5a7b8fc02d5954e803694e2e426639e663a6d605cfaae8ab",
+ "generated_from": "zommaedge-dispatcher worker.js, deployed 2026-12-31T12:57:03.340201Z",
+ "generated_at": "2026-12-31T12:57:03.630Z",
+ "body_sha256": "e3d29c4c747fb4d24b8e83a4501d096fc2090b8ecd36761964505dc59b8d0b3c",
  "row_count": 96,
  "rows": [
   {
@@ -1557,13 +1557,13 @@
    "coverWindowMin": 10
   },
   {
-   "first_seen": "2026-12-31T11:28:44.600Z",
+   "first_seen": "2026-12-31T12:57:03.628Z",
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
    "workflow": "asset-version-guard.yml",
-   "ist": "07:17",
+   "ist": "07:20",
    "every": 60,
-   "until": "23:17",
+   "until": "23:20",
    "dow": null,
    "dows": null,
    "dom": null,
