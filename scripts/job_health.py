@@ -30,6 +30,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -564,6 +565,47 @@ def telegram_probe():
         return 1
 
 
+RECEIPT_ISSUE = 2      # the Worker comments here for every dispatch GitHub did not accept
+
+def dispatch_receipts(since, now):
+    """Rejected dispatches the Worker reported on the receipts issue.
+
+    A dispatch GitHub rejects leaves no run behind, so the run list cannot tell it
+    from a dispatch that was never made - which is how deliv-daily's 21:15 row and
+    world-feed's 23:15 row both looked like nothing at all. The Worker now comments
+    on the receipts issue for every non-204, and that comment is the only record the
+    attempt happened. This reads them, and it never turns a comment it cannot read
+    into silence: the caller prints the count either way.
+    """
+    token = TOKENS.get("zommaedge-ci", "")
+    slug = REPO_NAMES.get("zommaedge-ci", "")
+    if not token or not slug:
+        return [], -1
+    url = ("https://api.github.com/repos/%s/issues/%d/comments?since=%s&per_page=100"
+           % (slug, RECEIPT_ISSUE,
+              urllib.parse.quote(since.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))))
+    try:
+        req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token,
+                                                   "Accept": "application/vnd.github+json",
+                                                   "User-Agent": "job-health"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            comments = json.load(resp) or []
+    except Exception:
+        return [], -1          # could not read is not the same as none
+    out = []
+    for c in comments:
+        body = c.get("body") or ""
+        wf = re.search(r"([A-Za-z0-9_.\-]+\.ya?ml)", body)
+        code = re.search(r"\b([45]\d\d)\b", body)
+        due = re.search(r"\b(\d{2}:\d{2})\b", body)
+        if not (wf and code):
+            continue           # counted as unparseable by the caller, never as nothing
+        out.append({"workflow": wf.group(1), "status": code.group(1),
+                    "due": due.group(1) if due else "?", "at": c.get("created_at", "")})
+    return out, len(comments)
+
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--now", default=None, help="IST time to judge against (YYYY-MM-DDTHH:MM)")
@@ -856,6 +898,8 @@ def main():
         k = f"{m['repo']}/{m['workflow']}"
         by_wf.setdefault(k, []).append(m["slot"])
 
+    receipts, receipt_comments = dispatch_receipts(since, now)
+
     # The artefact half: a run that exists but has stopped producing.
     stalled, blind = [], []
     closed = None
@@ -912,11 +956,34 @@ def main():
         for k in sorted(by_wf):
             slots = by_wf[k]
             shown = ", ".join(slots[:4]) + (f" (+{len(slots) - 4} more)" if len(slots) > 4 else "")
-            lines.append(f"- {k}: {len(slots)} missing - {shown}")
+            hit = [r for r in receipts if k.endswith("/" + r["workflow"])]
+            mark = (" [dispatcher reported %s at %s]" % (hit[0]["status"], hit[0]["due"])) if hit else ""
+            lines.append(f"- {k}: {len(slots)} missing - {shown}{mark}")
         lines.append(f"window: {since.strftime('%a %d %b %H:%M IST')} to {now.strftime('%a %d %b %H:%M IST')}")
         for d in sup_detail:
             lines.append("- " + d)
         lines.append("a missing start means the row did not fire: the Worker, its token, or that row.")
+
+    if receipt_comments < 0:
+        lines.append("dispatcher receipts: issue #%d could not be read this run - a rejected "
+                     "dispatch would be invisible, not absent" % RECEIPT_ISSUE)
+    elif receipts:
+        lines.append("dispatcher receipts: %d rejected dispatch(es) on issue #%d in the window "
+                     "- the attempt happened, GitHub refused it" % (len(receipts), RECEIPT_ISSUE))
+        for r in receipts[:6]:
+            lines.append("- %s due %s: status %s" % (r["workflow"], r["due"], r["status"]))
+        if len(receipts) > 6:
+            lines.append("  (+%d more)" % (len(receipts) - 6))
+    elif receipt_comments:
+        lines.append("dispatcher receipts: %d comment(s) on issue #%d in the window, none "
+                     "parseable as a receipt - the format changed, read them by hand"
+                     % (receipt_comments, RECEIPT_ISSUE))
+    else:
+        # Say it, do not imply it. A quiet receipts issue means no dispatch was
+        # REFUSED and recorded; a dispatch that failed before the request left the
+        # Worker writes nothing yet, so this line is not a clean bill for the window.
+        lines.append("dispatcher receipts: none on issue #%d in the window (a dispatch that "
+                     "failed before the request was made still writes nothing)" % RECEIPT_ISSUE)
 
     if qslots:
         total_q = sum(len(v) for v in qslots.values())
@@ -966,7 +1033,7 @@ def main():
     if untested:
         lines.append("not checked: " + "; ".join(untested))
 
-    loud = bool(by_wf or qslots or stalled or blind or cal_warn or blind_alarm)
+    loud = bool(by_wf or qslots or stalled or blind or cal_warn or blind_alarm or receipts)
     if blind_alarm or blind:
         verdict = f"STATUS BLIND at {now.strftime('%a %d %b %H:%M IST')}: part of the schedule could not be judged"
     elif loud:
@@ -999,7 +1066,7 @@ def main():
     # Only shout when something is actually missing: a daily "all ok" is noise the
     # user learns to ignore, and then the one that matters goes unread.
     token = os.environ.get("TELEGRAM_TOKEN", "")
-    alarm = bool(by_wf or qslots or stalled or blind or cal_warn or blind_alarm)
+    alarm = bool(by_wf or qslots or stalled or blind or cal_warn or blind_alarm or receipts)
     # The same alarm inside the dedupe window is not news: a dead Worker would
     # otherwise send one of these every half hour until someone reads it.
     fingerprint = json.dumps({
