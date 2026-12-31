@@ -6,17 +6,27 @@ name: Freshness
 # all, so its rules only happened when somebody remembered to run it.
 #
 # Twice a trading day, from the dispatcher: 07:45, before oi-chain's 08:30 refresh and the
-# 08:15 ownership pass, so a stale file is caught before anything builds on it; and 21:45,
-# the first minute when nothing is still writing (record ends 20:45, premium 20:50, the
-# second scan-alerts pass 21:20). A file an hour stale is not a different problem from one
-# two hours stale, so there is no short cycle here.
+# 08:15 ownership pass, so a stale file is caught before anything builds on it; and 22:30,
+# behind the 21:15 group and the 22:00 deliv retry, so it judges a finished evening rather
+# than an unfinished one. A file an hour stale is not a different problem from one two
+# hours stale, so there is no short cycle here.
 #
-# The message is deduped on the SET of red files, not on the run: the same seventeen rows
-# twice a day is noise, and the day one of them changes is the day it matters.
+# The message is deduped on the SET of red files, not on the run: the same rows twice a day
+# is noise, and the day one of them changes is the day it matters. The set is file plus
+# verdict, never the whole row: each row also carries the file's age, and that number moves
+# every minute, so comparing the row text sent on every single run.
 
 on:
-  # Dispatch only: the dispatcher Worker owns this job's start.
+  # Dispatch only: the dispatcher Worker owns this job's start. The `send` input exists so the
+  # logic can be proven without another message landing in the bot chat: false keeps the check,
+  # the comparison, the state write and the commit, and drops only the Telegram call.
   workflow_dispatch:
+    inputs:
+      send:
+        description: "Send the Telegram message (false proves the logic silently)"
+        type: choice
+        options: ["true", "false"]
+        default: "true"
 
 permissions:
   contents: write          # to remember the last set that was sent, in this repo
@@ -73,6 +83,7 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT: "7869346507"
+          SEND: ${{ inputs.send }}
         run: |
           set -u
           python3 - <<'PY'
@@ -81,14 +92,31 @@ jobs:
           rows = json.load(open("/tmp/freshness.json"))["rows"]
           red = sorted("%s :: %s" % (r["file"], r["status"]) for r in rows
                        if r["status"].startswith(("STALE", "missing", "cannot be")))
+
+          # The rows carry how old the file is, and that number moves every minute, so the
+          # full text can never compare equal twice - the first version of this dedupe
+          # compared it and sent on every run. Compare on file + verdict instead: a file
+          # entering or leaving the set, or changing verdict, is the change that matters.
+          def key(r):
+              f, _, s = r.partition(" :: ")
+              w = s.split()
+              tag = w[0] if w else ""
+              if tag == "cannot":
+                  tag = " ".join(w[:3])
+              return "%s :: %s" % (f, tag)
+
+          keys = sorted(key(r) for r in red)
           state = pathlib.Path("state/.ops/freshness-last.json")
           try:
-              last = json.loads(state.read_text()).get("red") or []
+              saved = json.loads(state.read_text())
+              last = saved.get("keys")
+              if last is None:
+                  last = sorted(key(r) for r in (saved.get("red") or []))
           except Exception:
               last = []
           print("red now %d, last message %d" % (len(red), len(last)))
-          if red == last:
-              print("same set as the last message: not sent")
+          if keys == last:
+              print("same set as the last message: not sent (%d rows, nothing new, nothing cleared)" % len(red))
               raise SystemExit(0)
 
           added = [r for r in red if r not in last]
@@ -104,8 +132,12 @@ jobs:
               lines.append("… %d more in the run summary" % (len(red) - 8))
           text = "\n".join(lines)
 
+          # the proof runs use send=false: same read, same comparison, same state, no message
+          send = (os.environ.get("SEND") or "true").strip().lower() != "false"
           token = os.environ.get("TELEGRAM_TOKEN") or ""
-          if token:
+          if not send:
+              print("send suppressed; would send:\n" + text)
+          elif token:
               body = urllib.parse.urlencode({
                   "chat_id": os.environ.get("TELEGRAM_CHAT") or "7869346507",
                   "text": text, "disable_web_page_preview": "true"}).encode()
@@ -120,7 +152,8 @@ jobs:
               print("no TELEGRAM_TOKEN; would send:\n" + text)
 
           state.parent.mkdir(parents=True, exist_ok=True)
-          state.write_text(json.dumps({"red": red, "at": __import__("datetime").datetime.utcnow().isoformat() + "Z"}, indent=1))
+          state.write_text(json.dumps({"red": red, "keys": keys,
+                                       "at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}, indent=1))
           PY
           cd state
           # status, not diff: on the very first run the state file does not exist yet,
@@ -133,8 +166,16 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add .ops/freshness-last.json
           git commit -q -m "freshness: last set sent $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          # a rejected push means the set was not remembered, and an unremembered set
+          # sends again next run - so this must fail the job, not print success
+          pushed=0
           for attempt in 1 2 3; do
-            git push -q origin HEAD:main && break
+            if git push -q origin HEAD:main; then pushed=1; break; fi
+            git fetch -q origin main && git rebase -q origin/main || git rebase --abort || true
             sleep 3
           done
+          if [ "$pushed" != 1 ]; then
+            echo "state NOT committed: push rejected three times"
+            exit 1
+          fi
           echo "state committed"
