@@ -113,12 +113,10 @@ jobs:
             git push -q origin deliv
           fi
       - name: Indicator snapshot and scan replay, from the same daily series
-        if: steps.market_hours.outputs.skip != 'true'
-      - name: Indicator snapshot and scan replay, from the same daily series
         # The only two end-of-day files nothing else regenerates. Both are built
         # from the deliv branch's own d/<SYMBOL>.json series, so they run here,
         # after that series has been extended, rather than as a tenth workflow.
-        if: always()
+        if: always() && steps.market_hours.outputs.skip != 'true'
         run: |
           set -e
           git config user.name "deliv-bot"
@@ -206,7 +204,6 @@ jobs:
           python3 scripts/nse_daily_build.py --out . | tail -40
       - name: Publish as one append commit
         if: steps.market_hours.outputs.skip != 'true'
-      - name: Publish as one append commit
         # The external committer writes data.js and charts/ on its own schedule, so a
         # plain push can lose the race. Fetch, rebase and retry; never force.
         run: |
