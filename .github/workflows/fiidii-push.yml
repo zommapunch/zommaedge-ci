@@ -5,6 +5,11 @@ name: FII / DII push
 # bot token, and the receipt on the alerts branch (message_id, session, builder
 # exit) is what proves it landed rather than that a call returned 200.
 #
+# A run that starts at 08:00 can beat the upstream refresh, so the poster waits
+# for the builder to report the new session (up to ten minutes, still inside the
+# morning window) and posts once. It posts the old session only if the window
+# expires without the new one, and then the line carries that session's date.
+#
 # Starter: the Cloudflare dispatcher Worker is the intended one, like every other
 # job here. The cron below is best-effort only - GitHub's scheduler drifts on this
 # repo - and the script refuses to post outside 07:30-09:30 IST, so a drifted fire
@@ -12,6 +17,11 @@ name: FII / DII push
 
 on:
   workflow_dispatch:
+    inputs:
+      note:
+        description: 'Optional line above the body, for the day a correction has to go out'
+        required: false
+        default: ''
   schedule:
     - cron: '30 2 * * 1-5'   # 08:00 IST, best-effort; the Worker row is the real starter
 
@@ -41,6 +51,7 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PREFIX_NOTE: ${{ inputs.note }}
         run: |
           printf '%s' "${{ secrets.ZO_TOKEN }}" > /tmp/ghtok
           chmod 600 /tmp/ghtok
