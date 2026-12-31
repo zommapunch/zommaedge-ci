@@ -1,8 +1,8 @@
 {
- "generated_from": "live-final.js",
- "generated_at": "2026-12-31T04:19:00.707Z",
- "body_sha256": "e1bfe2b2149d7e49176a0711b539687073ffbe7c958d8cf4f601c5964a4d7548",
- "row_count": 93,
+ "generated_from": "worker.gift.js",
+ "generated_at": "2026-12-31T04:24:24.852Z",
+ "body_sha256": "cf8d11621639237de6f67ff791ae9c4d12c1329e310cd81aa522f9ad3e01da43",
+ "row_count": 94,
  "rows": [
   {
    "first_seen": "2026-12-30T03:20:27.308Z",
@@ -1394,6 +1394,27 @@
    "prev": false,
    "handover": false,
    "always": true
+  },
+  {
+   "first_seen": "2026-12-31T04:24:24.852Z",
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "gift-nifty.yml",
+   "ist": "05:30",
+   "every": 15,
+   "until": "15:45",
+   "dow": null,
+   "dows": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "dom": null,
+   "prev": false,
+   "handover": false,
+   "always": false
   },
   {
    "first_seen": "2026-12-31T04:19:00.707Z",
