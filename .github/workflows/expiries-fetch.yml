@@ -1,0 +1,68 @@
+name: Expiry lists
+
+# The record board's Expiry row reads term/expiries.json, which the /d/ proxy
+# resolves to the term BRANCH's expiries.json. The ladder is not fetched here: each
+# chain file the OI pipeline already published carries its own expiry_list, so this
+# reads those four files and writes the lists out of them. No NSE read at all.
+#
+# No cron on purpose: the Cloudflare dispatcher owns the timing, and the row that
+# starts this fires at 18:20 IST, after the OI chains for the session are published.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: expiries
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Materialise the chain files the OI pipeline published
+        env:
+          GH_TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/chains
+          for f in chain.json chain-BANKNIFTY.json chain-FINNIFTY.json chain-MIDCPNIFTY.json; do
+            curl -sS -f -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github.raw" \
+              "https://api.github.com/repos/zommapunch/zommaedge/contents/$f?ref=oi" \
+              -o "/tmp/chains/$f"
+            python3 -c "import json,sys; json.load(open('/tmp/chains/$f'))" \
+              || { echo "REFUSING: $f is not JSON"; exit 1; }
+          done
+          ls -l /tmp/chains
+      - name: Build term/expiries.json on the term branch
+        run: |
+          set -euo pipefail
+          git config user.name "expiries-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch -q origin term
+          git worktree remove --force /tmp/termwt 2>/dev/null || true
+          rm -rf /tmp/termwt
+          git worktree add -q -B term /tmp/termwt origin/term
+          python3 scripts/expiries_fetch.py --dir /tmp/chains --out /tmp/termwt/expiries.json \
+            --previous /tmp/termwt/expiries.json
+          cd /tmp/termwt
+          git add expiries.json
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git commit -q -m "expiry lists $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -q origin term
