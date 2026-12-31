@@ -26,20 +26,27 @@ jobs:
     timeout-minutes: 40
     steps:
       # A main push starts a Pages build, and /d/ answers 404 while that build runs, so a
-      # job that publishes to main does not start inside the session: a dispatch that
-      # drifts into 09:15-15:30 waits for the close instead of taking the data pages down
+      # job that publishes to main holds its publish inside the session: a dispatch that
+      # drifts into 09:15-15:30 waits for the next start after the close
       # (ops/notes/2026-12-28-no-main-pushes-in-the-session.md).
+      #
+      # exit 0 is not enough on its own: a step's exit code ends that step, not the job, and
+      # every later step would still run and still push. So this sets an output, and each
+      # step that pushes main carries `if: steps.market_hours.outputs.skip != 'true'`.
       - name: Market-hours guard
+        id: market_hours
         run: |
           ist_min=$(( 10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M) ))
           ist_dow=$(TZ=Asia/Kolkata date +%u)
           if [ "$ist_dow" -le 5 ] && [ "$ist_min" -ge 555 ] && [ "$ist_min" -lt 930 ]; then
-            echo "SKIPPING: $(TZ=Asia/Kolkata date '+%F %H:%M %Z') is inside the session (Mon-Fri 09:15-15:30 IST)."
-            echo "This job pushes to main, a main push starts a Pages build, and /d/ answers 404 while it runs."
-            echo "Nothing was published by this run; the next dispatch after the close carries the work."
-            exit 0
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "HOLDING THE PUBLISH: $(TZ=Asia/Kolkata date '+%F %H:%M %Z') is inside the session (Mon-Fri 09:15-15:30 IST)."
+            echo "A main push starts a Pages build and /d/ answers 404 while it runs, so the steps that push main are skipped."
+            echo "Nothing is lost: the next start after the close redoes this work and publishes it."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "outside the session ($(TZ=Asia/Kolkata date '+%F %H:%M %Z'), dow $ist_dow): the publish steps run"
           fi
-          echo "outside the session ($(TZ=Asia/Kolkata date '+%F %H:%M %Z'), dow $ist_dow): publishing is allowed"
       - uses: actions/checkout@v4
         with:
           repository: zommapunch/zommaedge
@@ -106,6 +113,8 @@ jobs:
             git push -q origin deliv
           fi
       - name: Indicator snapshot and scan replay, from the same daily series
+        if: steps.market_hours.outputs.skip != 'true'
+      - name: Indicator snapshot and scan replay, from the same daily series
         # The only two end-of-day files nothing else regenerates. Both are built
         # from the deliv branch's own d/<SYMBOL>.json series, so they run here,
         # after that series has been extended, rather than as a tenth workflow.
@@ -159,20 +168,27 @@ jobs:
     timeout-minutes: 25
     steps:
       # A main push starts a Pages build, and /d/ answers 404 while that build runs, so a
-      # job that publishes to main does not start inside the session: a dispatch that
-      # drifts into 09:15-15:30 waits for the close instead of taking the data pages down
+      # job that publishes to main holds its publish inside the session: a dispatch that
+      # drifts into 09:15-15:30 waits for the next start after the close
       # (ops/notes/2026-12-28-no-main-pushes-in-the-session.md).
+      #
+      # exit 0 is not enough on its own: a step's exit code ends that step, not the job, and
+      # every later step would still run and still push. So this sets an output, and each
+      # step that pushes main carries `if: steps.market_hours.outputs.skip != 'true'`.
       - name: Market-hours guard
+        id: market_hours
         run: |
           ist_min=$(( 10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M) ))
           ist_dow=$(TZ=Asia/Kolkata date +%u)
           if [ "$ist_dow" -le 5 ] && [ "$ist_min" -ge 555 ] && [ "$ist_min" -lt 930 ]; then
-            echo "SKIPPING: $(TZ=Asia/Kolkata date '+%F %H:%M %Z') is inside the session (Mon-Fri 09:15-15:30 IST)."
-            echo "This job pushes to main, a main push starts a Pages build, and /d/ answers 404 while it runs."
-            echo "Nothing was published by this run; the next dispatch after the close carries the work."
-            exit 0
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "HOLDING THE PUBLISH: $(TZ=Asia/Kolkata date '+%F %H:%M %Z') is inside the session (Mon-Fri 09:15-15:30 IST)."
+            echo "A main push starts a Pages build and /d/ answers 404 while it runs, so the steps that push main are skipped."
+            echo "Nothing is lost: the next start after the close redoes this work and publishes it."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "outside the session ($(TZ=Asia/Kolkata date '+%F %H:%M %Z'), dow $ist_dow): the publish steps run"
           fi
-          echo "outside the session ($(TZ=Asia/Kolkata date '+%F %H:%M %Z'), dow $ist_dow): publishing is allowed"
       - uses: actions/checkout@v4
         with:
           repository: zommapunch/zommaedge
@@ -188,6 +204,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/nse_daily_build.py --out . | tail -40
+      - name: Publish as one append commit
+        if: steps.market_hours.outputs.skip != 'true'
       - name: Publish as one append commit
         # The external committer writes data.js and charts/ on its own schedule, so a
         # plain push can lose the race. Fetch, rebase and retry; never force.
