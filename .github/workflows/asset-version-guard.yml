@@ -1,0 +1,53 @@
+name: Asset version guard
+
+# Fails when a commit changes assets/*.js without changing ASSET_V in assets/site.js.
+# The failure this exists for: 31 Dec, a page served fresh JSON with an old cached renderer
+# because the asset changed and the token did not - the data updated, the markup did not, and
+# nothing was red.
+#
+# The check itself is scripts/asset_version_guard.py in the site repository (commit df2f6dee).
+# This file only runs it: no logic of its own, so there is one place to fix it and one place
+# to read it.
+#
+# Why it lives here and not in the site repository: that repository's Actions are blocked, so
+# a push-triggered workflow there would never run. This copy fires on a push to ci's main -
+# which happens many times an hour - and checks the site repository's newest commit against
+# its parent. The range is set explicitly because the event payload here describes ci's
+# commits, not the site's.
+#
+# Scope, stated: it checks the newest site commit on every ci push. A bad commit is caught by
+# the next push that follows it. It is not a history sweep - a commit already buried under a
+# later one is not re-examined, because a historical violation could never be fixed after the
+# fact and would leave this red forever.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asset-version-guard
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: The site repository, with the commit and its parent
+        uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 2
+
+      - name: The range this run checks
+        run: |
+          echo "HEAD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "BASE_SHA=$(git rev-parse HEAD^)" >> "$GITHUB_ENV"
+
+      - name: Every changed assets/*.js must change ASSET_V
+        run: python3 scripts/asset_version_guard.py
