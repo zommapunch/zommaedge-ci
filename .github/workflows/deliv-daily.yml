@@ -44,12 +44,32 @@ jobs:
           rm -rf /tmp/dwt
           git worktree add -q -B deliv /tmp/dwt origin/deliv
           python3 scripts/delivery_fetch.py --out /tmp/dwt --days 40
-          python3 scripts/deals_fetch.py --out /tmp/dwt
+          # The OI matrix this job's signals step compares against is built here, from the
+          # session the delivery fetch just reported, so the input exists before its
+          # consumer by construction instead of by two rows keeping an appointment.
+          SESS=$(python3 -c "import json;print(json.load(open('/tmp/dwt/screener.json'))['asof'])")
+          echo "session $SESS"
+          oki=0
+          for i in 1 2 3; do
+            if python3 scripts/fo_oi_fetch.py --out /tmp/dwt --date "$SESS"; then oki=1; break; fi
+            echo "no F&O bhavcopy for $SESS yet, attempt $i of 3"
+            if [ "$i" -lt 3 ]; then sleep 60; fi
+          done
+          if [ "$oki" != 1 ]; then
+            echo "refusing to continue: no F&O bhavcopy for $SESS after 3 attempts"
+            exit 1
+          fi
+          # deals_fetch exits 1 when a file could not be read at all (an empty day is a
+          # clean read and exits 0). It writes deals.json before exiting, so the run keeps
+          # the file it produced and says so here instead of losing the delivery commit.
+          if ! python3 scripts/deals_fetch.py --out /tmp/dwt; then
+            echo "deals_fetch exited non-zero; deals.json was still written and is committed with the rest"
+          fi
           python3 scripts/signals_fetch.py --out /tmp/dwt
           cd /tmp/dwt
           # explicit paths only: -A committed whatever else was staged in this worktree,
           # which is how the 08:17 delivery commit carried another writer's files.
-          git add screener.json leaders.json deals.json signals.json d
+          git add screener.json leaders.json matrix.json deals.json signals.json d
           if git diff --cached --quiet; then
             echo "no change"
           else
