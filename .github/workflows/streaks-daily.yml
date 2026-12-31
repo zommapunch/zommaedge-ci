@@ -65,7 +65,6 @@ jobs:
           python-version: '3.12'
       - name: Compute once, then publish to both branches
         if: steps.market_hours.outputs.skip != 'true'
-      - name: Compute once, then publish to both branches
         run: |
           set -e
           git config user.name "streak-bot"
