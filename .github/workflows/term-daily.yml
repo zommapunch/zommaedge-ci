@@ -46,6 +46,13 @@ jobs:
           python3 scripts/term_fetch.py --dir . --out /tmp/termwt --interval d --workers 6
           python3 scripts/mcx_daily.py --out /tmp/termwt --from "$(date -u -d '45 days ago' +%Y-%m-%d)" \
             --merge /tmp/termwt/mcx.json --workers 4
+          # The IPO feed had no writer at all: scripts/ipo_fetch.py existed and
+          # nothing called it, so ipo.json sat at its 30 Dec contents while the
+          # page and the brief kept reading it. It runs here, before the commit,
+          # and a failure is recorded rather than swallowed - the bars still
+          # publish, and the job still ends red so the failure is visible.
+          ipo_note=""
+          python3 scripts/ipo_fetch.py --out /tmp/termwt || ipo_note="IPO fetch failed - the branch keeps its previous ipo.json"
           cd /tmp/termwt
           git add -A
           if git diff --cached --quiet; then
@@ -73,3 +80,4 @@ jobs:
               if [ "$i" = "4" ]; then echo "could not push to term after 4 attempts"; exit 1; fi
             done
           fi
+          if [ -n "$ipo_note" ]; then echo "$ipo_note"; exit 1; fi
