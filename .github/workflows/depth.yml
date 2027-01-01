@@ -1,0 +1,72 @@
+name: Depth recorder
+
+# Records NSE's five-level book for the six cash stocks the tape covers, into
+# depth/<day>/<SYM>.jsonl on the `depth` branch. The recorder lives on the site's
+# `orderflow` branch; this job runs it and publishes what it wrote.
+#
+# One request every 5 s, cycling the symbols, so each is read about every 30 s.
+# A 403, 429 or 5xx is written down as a gap row and the script backs off on its
+# own: a missed snapshot is cheaper than a blocked IP. Do not lower the interval
+# to fight a block - drop the symbol list and lengthen the cycle instead.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "how long to record, in minutes"
+        default: "370"
+        required: false
+      interval:
+        description: "seconds between requests (floor 5)"
+        default: "5"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: depth-recorder
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 400
+    steps:
+      - name: Check out the recorder
+        uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          ref: orderflow
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+          path: site
+      - name: Check out the depth branch
+        env:
+          TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          set -e
+          git clone --depth 1 --branch depth "https://x-access-token:${TOKEN}@github.com/zommapunch/zommaedge.git" /tmp/depth 2>/dev/null || {
+            echo "no depth branch yet - creating it"
+            git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/zommapunch/zommaedge.git" /tmp/depth
+            cd /tmp/depth
+            git checkout --orphan depth
+            git rm -rq --cached .
+            find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          }
+      - name: Record
+        run: |
+          python3 site/scripts/depth_recorder.py --out /tmp/depth \
+            --minutes "${{ inputs.minutes || '370' }}" \
+            --interval "${{ inputs.interval || '5' }}" --branch depth
+      - name: Publish
+        if: always()
+        env:
+          TOKEN: ${{ secrets.ZO_TOKEN }}
+        run: |
+          cd /tmp/depth
+          git config user.name "Instinct"
+          git config user.email "instinct@zommapunch.local"
+          git add depth
+          if git diff --cached --quiet; then echo "nothing to publish"; exit 0; fi
+          git commit -q -m "Depth book $(TZ=Asia/Kolkata date +%F)"
+          git push origin HEAD:depth
