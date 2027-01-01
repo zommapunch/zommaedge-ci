@@ -3,6 +3,27 @@ name: Terminal daily bars
 # Publishes the charting terminal's daily candles (2 years), the MCX gold and
 # silver daily candles from MCX's own bhavcopy, and the symbol list to the
 # `term` branch, once before the open and once after the close.
+#
+# WHO STARTS IT, AND WHEN. Read from the dispatcher Worker's DUE table on
+# 1 Jan 2027; the table is the only place this is written down, and this file
+# has no cron of its own on purpose (GitHub's scheduler drifts hours here).
+#
+#   07:00 IST  "terminal daily candles + MCX gold/silver from the bhavcopy,
+#              pre-open", coverWindowMin 60.
+#   21:15 IST  the evening pass: "terminal daily candles + MCX gold/silver from
+#              the bhavcopy. Moved from 17:00 to 21:15 on 30 Dec: it exited 3
+#              that day with 'the exchange traded but the F&O bhavcopy is
+#              missing for 2026-12-30' - it refused to write a hole rather than
+#              filling one, which is right, but 17:00 is 125 minutes before its
+#              input exists. Exit 3 here means a late file, not a crash."
+#   21:25 IST  the retry, added 30 Dec because the job had no second attempt at
+#              all. Ten minutes behind the 21:15 primary and twenty ahead of
+#              record; coverWindowMin 15, so a healthy primary covers it and it
+#              fires only into a failure or a late file.
+#
+# There is no 17:00 row. The evening pass moved to 21:15 on 30 Dec, so nothing
+# is expected at 17:00 and nothing missing there is a fault. The Worker's own
+# trigger is */5 * * * *, and a row fires when the clock reaches its IST time.
 
 on:
   # Dispatch only. The Cloudflare dispatcher Worker is the intended starter for
