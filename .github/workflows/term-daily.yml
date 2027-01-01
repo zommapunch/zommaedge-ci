@@ -53,6 +53,12 @@ jobs:
           # publish, and the job still ends red so the failure is visible.
           ipo_note=""
           python3 scripts/ipo_fetch.py --out /tmp/termwt || ipo_note="IPO fetch failed - the branch keeps its previous ipo.json"
+          # Same shape of gap as the IPO feed: scripts/events_fetch.py existed and no
+          # workflow ran it, so term/events.json sat at 29 Dec while the checklist and
+          # the dashboard's events card went on reading it. Corporate actions, the
+          # event calendar and the FOMC/RBI dates all come from this one writer.
+          ev_note=""
+          python3 scripts/events_fetch.py --out /tmp/termwt || ev_note="events fetch failed - the branch keeps its previous events.json"
           cd /tmp/termwt
           git add -A
           if git diff --cached --quiet; then
@@ -81,3 +87,4 @@ jobs:
             done
           fi
           if [ -n "$ipo_note" ]; then echo "$ipo_note"; exit 1; fi
+          if [ -n "$ev_note" ]; then echo "$ev_note"; exit 1; fi
