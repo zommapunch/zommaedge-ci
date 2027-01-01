@@ -1,25 +1,5 @@
 {
- "red": [
-  "deliv/mtf.json :: STALE 1 session(s)",
-  "delscreen.json :: STALE 5 session(s)",
-  "oi/buildup-base.json :: STALE 9 day(s)",
-  "oihist/index.json :: STALE 1 session(s)",
-  "term/nfut/NIFTY.json :: STALE 5 session(s)",
-  "term/nfut/checks.json :: STALE 4 session(s)",
-  "term/opt/index.json :: STALE 5 session(s)",
-  "term/stk15/manifest.json :: STALE 4 session(s)",
-  "term/stk15scan/index.json :: STALE 4 session(s)"
- ],
- "keys": [
-  "deliv/mtf.json :: STALE",
-  "delscreen.json :: STALE",
-  "oi/buildup-base.json :: STALE",
-  "oihist/index.json :: STALE",
-  "term/nfut/NIFTY.json :: STALE",
-  "term/nfut/checks.json :: STALE",
-  "term/opt/index.json :: STALE",
-  "term/stk15/manifest.json :: STALE",
-  "term/stk15scan/index.json :: STALE"
- ],
- "at": "2027-01-01T02:16:16Z"
+ "red": [],
+ "keys": [],
+ "at": "2027-01-01T17:01:08Z"
 }
