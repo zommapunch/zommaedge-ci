@@ -127,6 +127,27 @@ jobs:
           else
             export BODY_SOURCE="the committed copy in dispatcher/worker.deployed.js"
           fi
+          # The body's own record: when the file was last committed, printed next to the deploy time
+          # it carries. With no dispatcher source in the repo, that timestamp pair is the honest
+          # version of "is the body behind the code" (main, 2 Jan 10:31).
+          export BODY_COMMITTED=$(git log -1 --format=%cI -- dispatcher/worker.deployed.js 2>/dev/null || echo "")
+          python3 - <<'PY'
+          import datetime as dt, json, os
+          committed = os.environ.get('BODY_COMMITTED') or ''
+          try:
+              deployed = json.load(open('dispatcher/deployed.json')).get('deployed_at') or ''
+          except Exception:
+              deployed = ''
+          def parse(s):
+              try:
+                  return dt.datetime.fromisoformat(s.replace('Z', '+00:00'))
+              except Exception:
+                  return None
+          pc, pd = parse(committed), parse(deployed)
+          print('deploy time judged:', deployed or 'unknown', '| body last committed:', committed or 'unknown')
+          if pc and pd and abs((pc - pd).total_seconds()) > 86400:
+              print('WARNING: the committed body and the deploy time it carries differ by more than a day - one was updated without the other, so the table this check judges may not be the one that is deployed')
+          PY
           cp scripts/job_health_rows.json /tmp/rows-prev.json 2>/dev/null || true
           node scripts/gen_job_health_rows.mjs /tmp/worker-body.js /tmp/rows-prev.json > /tmp/rows.json
           python3 - <<'PY'
