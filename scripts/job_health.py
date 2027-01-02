@@ -192,7 +192,6 @@ LIVENESS = [
     ["zommaedge", "term1m",  "09:05", "15:47", 10, "term-fast"],
     ["zommaedge", "term",    "09:10", "15:47", 30, "term-intraday"],
     ["zommaedge", "contrib", "09:05", "15:40", 10, "contrib-live"],
-    ["zommaedge", "mcx",     "09:00", "23:55", 40, "mcx-quote"],
     ["zommaedge", "tape",    "09:05", "15:47", 20, "tape-recorder"],
 ]
 
