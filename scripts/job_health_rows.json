@@ -1,8 +1,8 @@
 {
- "generated_from": "zommaedge-dispatcher worker.js, deployed 2027-01-01T12:08:50.751623Z",
- "generated_at": "2027-01-01T12:08:51.035Z",
- "body_sha256": "73231d5b55b6c4b3152fd1fd6060a4604631349205d7bff89350d9bbd1bc449f",
- "row_count": 103,
+ "generated_from": "zommaedge-dispatcher worker.js, the committed copy in dispatcher/worker.deployed.js",
+ "generated_at": "2027-01-02T05:04:28.601Z",
+ "body_sha256": "d0fbff4a733402e4c3eab0616a5c65fcb122f16f8d93de7ecd515417d2c562d4",
+ "row_count": 106,
  "rows": [
   {
    "first_seen": "2026-12-30T03:20:27.308Z",
@@ -291,6 +291,22 @@
    "handover": false,
    "always": false,
    "coverWindowMin": 15
+  },
+  {
+   "first_seen": "2027-01-02T05:04:28.596Z",
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "fno-fetch.yml",
+   "ist": "17:20",
+   "every": null,
+   "until": null,
+   "dow": null,
+   "dows": null,
+   "dom": null,
+   "prev": false,
+   "handover": false,
+   "always": false,
+   "coverWindowMin": 60
   },
   {
    "first_seen": "2027-01-01T12:08:51.034Z",
@@ -769,7 +785,7 @@
    "dom": null,
    "prev": false,
    "handover": false,
-   "always": false,
+   "always": true,
    "coverWindowMin": 60
   },
   {
@@ -785,7 +801,7 @@
    "dom": null,
    "prev": false,
    "handover": false,
-   "always": false,
+   "always": true,
    "coverWindowMin": 60
   },
   {
@@ -821,11 +837,11 @@
    "coverWindowMin": 30
   },
   {
-   "first_seen": "2026-12-30T03:20:27.308Z",
+   "first_seen": "2027-01-02T05:04:28.596Z",
    "repo": "zommapunch/zommaedge-ci",
    "repo_key": "zommaedge-ci",
    "workflow": "scan-daily.yml",
-   "ist": "20:15",
+   "ist": "21:30",
    "every": null,
    "until": null,
    "dow": null,
@@ -834,7 +850,23 @@
    "prev": false,
    "handover": false,
    "always": false,
-   "coverWindowMin": 60
+   "coverWindowMin": 30
+  },
+  {
+   "first_seen": "2027-01-02T05:04:28.596Z",
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "scan-daily.yml",
+   "ist": "21:40",
+   "every": null,
+   "until": null,
+   "dow": null,
+   "dows": null,
+   "dom": null,
+   "prev": false,
+   "handover": false,
+   "always": false,
+   "coverWindowMin": 5
   },
   {
    "first_seen": "2026-12-31T10:30:29.775Z",
@@ -1271,6 +1303,22 @@
    "handover": false,
    "always": false,
    "coverWindowMin": 60
+  },
+  {
+   "first_seen": "2027-01-02T05:04:28.596Z",
+   "repo": "zommapunch/zommaedge-ci",
+   "repo_key": "zommaedge-ci",
+   "workflow": "job-health.yml",
+   "ist": "22:05",
+   "every": null,
+   "until": null,
+   "dow": null,
+   "dows": null,
+   "dom": null,
+   "prev": false,
+   "handover": false,
+   "always": false,
+   "coverWindowMin": 30
   },
   {
    "first_seen": "2027-01-01T12:08:51.034Z",
