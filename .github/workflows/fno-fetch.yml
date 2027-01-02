@@ -1,0 +1,107 @@
+name: F&O universe refresh
+
+# scan/fno.json is the universe the scanner and the clause replay judge: scan_build.py
+# marks the names that have derivatives, scan_clauses.py treats the list as the group a
+# saved scan means. It was a one-off - 218 symbols, built 2026-12-24, and nothing in
+# either repo wrote it again. On 31 Dec that showed: WOCKPHARMA passed every leg of the
+# Momentum clause and was never evaluated, because it was not in the file.
+#
+# The source is NSE's own market-lot file (nsearchives fo_mktlots.csv), read by
+# scripts/fno_fetch.py in the site repo. The file keeps its shape - note, built, syms -
+# and `built` is the fetch date, so a refresher that stops running is visible as an old
+# date instead of looking current forever.
+#
+# FAIL-SAFE by design: a fetch that is not a 200, a file that does not parse, or a list
+# more than 15% smaller than what is published leaves scan/fno.json untouched, says why,
+# and fails the run. A smaller universe is not a safe default - every name it drops stops
+# being scanned, and a list that shrank looks exactly like a market that changed.
+#
+# No cron: the dispatcher's 17:20 row is the only starter, after the close and before
+# scan-daily builds the sheet from this universe.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "dry run: fetch, report the enters and the leaves, write nothing"
+        required: false
+        default: "false"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fno-fetch
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # A main push starts a Pages build, and /d/ answers 404 while that build runs, so a
+      # job that publishes to main holds its publish inside the session
+      # (ops/notes/2026-12-28-no-main-pushes-in-the-session.md).
+      - name: Market-hours guard
+        id: market_hours
+        run: |
+          ist_min=$(( 10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M) ))
+          ist_dow=$(TZ=Asia/Kolkata date +%u)
+          if [ "$ist_dow" -le 5 ] && [ "$ist_min" -ge 555 ] && [ "$ist_min" -lt 930 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "HOLDING: $(TZ=Asia/Kolkata date '+%F %H:%M %Z') is inside the session (Mon-Fri 09:15-15:30 IST)."
+            echo "The universe cannot change between 09:15 and 15:30, so this run does nothing and the 17:20 row does it after the close."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "outside the session ($(TZ=Asia/Kolkata date '+%F %H:%M %Z'), dow $ist_dow): the refresh runs"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Refresh the universe from NSE's market-lot file
+        if: steps.market_hours.outputs.skip != 'true'
+        run: |
+          set -uo pipefail
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python3 scripts/fno_fetch.py --out scan --dry-run
+          else
+            python3 scripts/fno_fetch.py --out scan
+          fi
+
+      - name: Publish it as one commit
+        if: steps.market_hours.outputs.skip != 'true' && inputs.dry_run != 'true'
+        # Other jobs write main on their own schedule, so a plain push can lose the race:
+        # fetch, rebase and retry, never force.
+        run: |
+          set -euo pipefail
+          git config user.name "fno-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add scan/fno.json
+          if git diff --cached --quiet; then
+            echo "no change: scan/fno.json already carries this universe"
+            exit 0
+          fi
+          git commit -q -m "F&O universe $(date -u +%F): NSE market-lot file"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            git fetch -q origin main
+            if ! git rebase -q origin/main; then
+              git rebase --abort || true
+              echo "REFUSING: could not rebase onto origin/main; not forcing"
+              exit 1
+            fi
+            if git push -q origin HEAD:main; then
+              echo "published on attempt $attempt"
+              exit 0
+            fi
+            sleep $((attempt * 10))
+          done
+          echo "could not publish after 8 attempts"
+          exit 1
