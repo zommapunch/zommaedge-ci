@@ -152,6 +152,13 @@ ROWS, REPOS, ROWS_SOURCE, ROWS_SHA, ROWS_COUNT = load_rows()
 # The token for each repo, from the map declared above the table.
 TOKENS = {k: os.environ.get(v, "") for k, v in TOKEN_ENV.items()}
 TOLERANCE_MIN = 35          # how late a start may be and still count as that slot
+# A loop started before the 24-hour window can still be alive inside it, and the Worker's
+# already_running skip makes it that row's work being done. The run list has to reach back far
+# enough to see it: on 2 Jan the oirec 09:15 loop (created 09:15, alive until 15:15) covered
+# every tick of its 09:20-12:40 recovery row, but it was created before the window opened, so
+# it was not in the list and 26 correct skips were reported as 26 missing starts. Eight hours
+# covers the longest run cap in the table (oirec 385 minutes, tape 5h30m, term-intraday 190).
+COVER_LOOKBACK = dt.timedelta(hours=8)
 # The instant every session row's home became ci. Both migrated workflows were on ci
 # main by 29 Dec 17:15Z (main, 22:45) and the Worker dispatched them there from then on.
 # The cross-repo lookup below is limited to slots before this: a slot AFTER it that is
@@ -372,11 +379,14 @@ def workflow_file_exists(repo_key, wf):
 
 
 def runs_since(repo_key, wf, since):
-    """Every run of one workflow created at or after `since`, newest first."""
+    """Every run of one workflow created at or after `since` - and, before that, any run created
+    up to COVER_LOOKBACK earlier, so a long loop that was already alive when the window opened is
+    still visible to covers_slot(). Slots before `since` are filtered out by the caller."""
     token = TOKENS.get(repo_key) or ""
     if not token:
         return None
     repo = REPOS[repo_key]
+    floor = since - COVER_LOOKBACK
     out, page = [], 1
     while page <= 4:
         url = (f"{API}/repos/{repo}/actions/workflows/{wf}/runs"
@@ -398,12 +408,12 @@ def runs_since(repo_key, wf, since):
             break
         for r in batch:
             created = dt.datetime.fromisoformat(r["created_at"].replace("Z", "+00:00"))
-            if created >= since:
+            if created >= floor:
                 out.append({"id": r["id"], "created": created, "event": r["event"],
                             "status": r["status"], "conclusion": r["conclusion"],
                             "updated": dt.datetime.fromisoformat(r["updated_at"].replace("Z", "+00:00"))})
         oldest = dt.datetime.fromisoformat(batch[-1]["created_at"].replace("Z", "+00:00"))
-        if oldest < since or len(batch) < 100:
+        if oldest < floor or len(batch) < 100:
             break
         page += 1
     return out
