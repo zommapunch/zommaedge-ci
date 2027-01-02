@@ -1,0 +1,9 @@
+{
+ "deployed_at": "2027-01-02T04:13:21.915227Z",
+ "sha256": "d0fbff4a733402e4c3eab0616a5c65fcb122f16f8d93de7ecd515417d2c562d4",
+ "bytes": 85061,
+ "rows": 106,
+ "version_id": "zommaedge-dispatcher",
+ "note": "The dispatcher body exactly as deployed: the worker.js part of the script GET, fetched back after the upload and compared byte-for-byte with what was sent. job-health regenerates its row snapshot from this file, so the check judges the table that is really deployed without needing a Cloudflare token. This file is committed by hand after every dispatcher deploy; if it lags the deployment, the check judges an old table.",
+ "source": "zommaedge-dispatcher worker.js, read back from the Cloudflare API after the upload on 2027-01-02T04:13:21Z"
+}
