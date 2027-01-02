@@ -1,0 +1,95 @@
+name: Day card
+
+# The 15:52 day card: one NIFTY chart PNG for the session that just closed.
+#
+# The render happens outside CI, in the agent's own browser, because the site is
+# behind its PIN. The CI route that would render here (chart-render.yml) needs a
+# Pages variable only the owner can set, so it is not used.
+#
+# The render commits cards/day-latest.png and cards/day-latest.json to
+# zommapunch/zommaedge at about 15:47 and this job posts it at 15:52. The sidecar
+# carries the session the page itself reported, and the caption reads it, so a
+# holiday or half-day reads as one at a glance. It refuses to post when either
+# file is missing, when the PNG is under 2 KB, or when the sidecar's session is
+# not today in IST: a stale card is worse than no card, because yesterday's
+# session looks like today's.
+on:
+  schedule:
+    - cron: "22 10 * * 1-5"   # 15:52 IST
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "dry (print what would go, send nothing)"
+        default: "no"
+      test:
+        description: "test (append TEST to the caption so he cannot read it as the day's card)"
+        default: "no"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: day-card
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zommapunch/zommaedge
+          token: ${{ secrets.ZO_TOKEN }}
+          fetch-depth: 50
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check the card is today's
+        id: card
+        run: |
+          set -euo pipefail
+          F=cards/day-latest.png
+          if [ ! -f "$F" ]; then echo "no $F in the repo - nothing to post"; exit 1; fi
+          BYTES=$(wc -c < "$F")
+          if [ "$BYTES" -lt 2048 ]; then echo "$F is $BYTES bytes - refusing a blank card"; exit 1; fi
+          J=cards/day-latest.json
+          if [ ! -f "$J" ]; then echo "no $J - the render did not record its session"; exit 1; fi
+          SESSION=$(python3 -c 'import json;print(json.load(open("cards/day-latest.json")).get("session",""))')
+          if [ -z "$SESSION" ]; then echo "the sidecar carries no session"; exit 1; fi
+          WANT=$(TZ=Asia/Kolkata date '+%-d %b %Y')
+          echo "card session $SESSION, today $WANT"
+          if [ "$SESSION" != "$WANT" ]; then
+            echo "refusing: the card's session is $SESSION, not today ($WANT)"
+            exit 1
+          fi
+          COMMITTED=$(git log -1 --format=%cI -- "$F")
+          DAY=$(TZ=Asia/Kolkata date -d "$COMMITTED" +%F)
+          TODAY=$(TZ=Asia/Kolkata date +%F)
+          echo "card committed $COMMITTED, IST day $DAY, today $TODAY, $BYTES bytes"
+          if [ "$DAY" != "$TODAY" ]; then
+            echo "refusing: the card is from $DAY, not today ($TODAY)"
+            exit 1
+          fi
+          echo "session=$SESSION" >> "$GITHUB_OUTPUT"
+
+      - name: Post it to the bot
+        env:
+          BLUNT_BOT_TOKEN: ${{ secrets.BLUNT_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: "7869346507"
+        run: |
+          set -euo pipefail
+          DRY=""
+          if [ "${{ github.event.inputs.dry }}" = "yes" ]; then DRY="--dry"; fi
+          SESSION="${{ steps.card.outputs.session }}"
+          CAP="NIFTY day card · session $SESSION · 5m, close"
+          if [ "${{ github.event.inputs.test }}" = "yes" ]; then CAP="$CAP · TEST"; fi
+          python3 scripts/scan_sheet_send.py \
+            --file cards/day-latest.png \
+            --date "$(TZ=Asia/Kolkata date +%F)" \
+            --slot 1600 \
+            --caption "$CAP" \
+            --token-env BLUNT_BOT_TOKEN \
+            --state "$RUNNER_TEMP/day_card_sent.json" $DRY
