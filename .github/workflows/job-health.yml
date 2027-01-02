@@ -63,45 +63,76 @@ jobs:
         run: |
           set -uo pipefail
           # The check judges a row snapshot, and a snapshot is only the schedule if it came from
-          # the body that is deployed. So this reads the live Worker and regenerates the snapshot
-          # before anything is judged: the file in the repo is bookkeeping, not the source of
-          # truth. A missing token or a failed fetch is not silent - the check then judges what is
-          # committed, and job_health refuses a snapshot older than 24 hours rather than dressing
-          # a stale table as a live verdict.
-          if [ -z "${CF_TOKEN}" ]; then
-            echo "no CLOUDFLARE_API_TOKEN secret: judging the committed snapshot"
-            exit 0
+          # the body that is deployed. The body now lives in the repo:
+          # dispatcher/worker.deployed.js is the worker.js part exactly as deployed, committed by
+          # hand after every upload, and dispatcher/deployed.json carries its deploy time and sha.
+          # So this step judges a real table even with no Cloudflare token. Before, a missing
+          # secret made it exit 0 and leave the row snapshot at whatever was committed - a check
+          # that says skipped and protects nothing (main, 2 Jan 10:28).
+          have_live=0
+          if [ -n "${CF_TOKEN}" ]; then
+            code=$(curl -s -o /tmp/worker.txt -w '%{http_code}' \
+              "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/workers/scripts/zommaedge-dispatcher" \
+              -H "Authorization: Bearer ${CF_TOKEN}")
+            if [ "$code" = "200" ]; then
+              have_live=1
+            else
+              echo "worker body fetch returned $code: using the committed body instead"
+            fi
+          else
+            echo "no CLOUDFLARE_API_TOKEN secret: using the committed body (dispatcher/worker.deployed.js)"
           fi
-          code=$(curl -s -o /tmp/worker.txt -w '%{http_code}' \
-            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/workers/scripts/zommaedge-dispatcher" \
-            -H "Authorization: Bearer ${CF_TOKEN}")
-          if [ "$code" != "200" ]; then
-            echo "worker body fetch returned $code: judging the committed snapshot"
-            exit 0
-          fi
+          export HAVE_LIVE=$have_live
           python3 - <<'PY'
-          b = open('/tmp/worker.txt','rb').read()
-          start = b.find(b'name="worker.js"')
-          if start < 0:
-              raise SystemExit("no worker.js part in the response")
-          seg = b[start:]
-          i, j = seg.find(b'\r\n\r\n'), seg.find(b'\n\n')
-          cut = i + 4 if i != -1 and (j == -1 or i < j) else j + 2
-          body = seg[cut:]
-          end = body.rfind(b'\r\n--')
-          if end == -1:
-              end = body.rfind(b'\n--')
-          open('/tmp/worker-body.js','wb').write(body[:end])
-          print('worker body', len(body[:end]), 'bytes')
+          import hashlib, json, os, sys
+          have_live = os.environ.get('HAVE_LIVE') == '1'
+          if have_live:
+              raw = open('/tmp/worker.txt', 'rb').read()
+              start = raw.find(b'name="worker.js"')
+              if start < 0:
+                  sys.exit('no worker.js part in the response')
+              seg = raw[start:]
+              i, j = seg.find(b'\r\n\r\n'), seg.find(b'\n\n')
+              cut = i + 4 if i != -1 and (j == -1 or i < j) else j + 2
+              body = seg[cut:]
+              end = body.rfind(b'\r\n--')
+              if end == -1:
+                  end = body.rfind(b'\n--')
+              body = body[:end]
+              print('live body', len(body), 'bytes, sha256', hashlib.sha256(body).hexdigest())
+              try:
+                  committed = open('dispatcher/worker.deployed.js', 'rb').read()
+              except OSError:
+                  committed = b''
+              if not committed:
+                  print('WARNING: no dispatcher/worker.deployed.js in the repo - commit the body after every deploy')
+              elif committed == body:
+                  print('committed body matches the live one')
+              else:
+                  print('WARNING: the committed body differs from the live one - a deploy happened without committing dispatcher/worker.deployed.js; this run judges the LIVE body and the committed copy needs updating')
+          else:
+              body = open('dispatcher/worker.deployed.js', 'rb').read()
+              meta = json.load(open('dispatcher/deployed.json'))
+              sha = hashlib.sha256(body).hexdigest()
+              print('committed body', len(body), 'bytes, sha256', sha)
+              print('committed deploy time', meta.get('deployed_at'), '| rows at that deploy', meta.get('rows'))
+              if meta.get('sha256') != sha:
+                  sys.exit('REFUSING: dispatcher/deployed.json says sha256 %s but the committed body hashes to %s - the sidecar and the body disagree, so the table this check would judge is not the one that was deployed' % (meta.get('sha256'), sha))
+          open('/tmp/worker-body.js', 'wb').write(body)
           PY
           # The committed snapshot is passed as the previous one, so every row keeps the instant it
           # was first seen and a row added today is not judged over hours it did not exist.
+          if [ "$have_live" = 1 ]; then
+            export BODY_SOURCE="read live at the start of this run"
+          else
+            export BODY_SOURCE="the committed copy in dispatcher/worker.deployed.js"
+          fi
           cp scripts/job_health_rows.json /tmp/rows-prev.json 2>/dev/null || true
           node scripts/gen_job_health_rows.mjs /tmp/worker-body.js /tmp/rows-prev.json > /tmp/rows.json
           python3 - <<'PY'
-          import json
+          import json, os
           d = json.load(open('/tmp/rows.json'))
-          d['generated_from'] = 'zommaedge-dispatcher worker.js, read live at the start of this run'
+          d['generated_from'] = 'zommaedge-dispatcher worker.js, ' + os.environ.get('BODY_SOURCE', 'unknown source')
           json.dump(d, open('scripts/job_health_rows.json','w'), indent=1)
           print('rows from the deployed body:', len(d['rows']))
           PY
