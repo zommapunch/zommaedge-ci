@@ -8,11 +8,17 @@ name: Job health
 # missing.
 #
 # Two starters on purpose. An alarm that depends on the thing it watches is not an
-# alarm: if the Worker dies, its own 08:35/12:00/14:30/16:00 rows never fire and
-# nothing says so. So this file carries its own GitHub cron as well - every 30
-# minutes through the session and hourly otherwise - and the Worker's rows stay as
-# the second starter. The alarm is deduped inside an hour, so the doubled starters
-# and a dead Worker both produce one message, not one per run.
+# alarm: if the Worker dies, its own rows never fire and nothing says so. So this
+# file keeps its own GitHub cron through the session, every 30 minutes on weekdays,
+# and the Worker's rows stay as the second starter. The alarm is deduped inside an
+# hour, so the doubled starters and a dead Worker both produce one message, not one
+# per run.
+#
+# The hourly cron ('5 * * * *') that used to cover the rest of the day was retired on
+# 2 Jan: it drifted - 17:44 and 18:01 on 1 Jan instead of 21:35, then nothing until
+# midnight - so it was not the independent starter it was written to be, and once the
+# Worker carried rows at 22:05 and 22:35/00:35/02:35/04:35/06:35 (always:true) it was
+# a second starter for the same verdict. The night is now the rows' job.
 
 on:
   # Dispatch only, from the Worker: the rows in its DUE table still start this job.
@@ -20,11 +26,6 @@ on:
   schedule:
     # 04:00-10:30 UTC = 09:30-16:00 IST, every 30 minutes on weekdays: the session.
     - cron: '*/30 4-10 * * 1-5'
-    # Hourly the rest of the day, so a night-time failure is still noticed.
-    # Plain hourly rather than '5 11-23,0-3 * * *': the wrapped hour list was the
-    # only unusual thing in this file, and a schedule that never fires cannot be
-    # debugged by reading it. If this fires, the expression was the cause.
-    - cron: '5 * * * *'
   workflow_dispatch:
     inputs:
       probe:
