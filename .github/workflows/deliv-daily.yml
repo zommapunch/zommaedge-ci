@@ -110,7 +110,36 @@ jobs:
               exit 1
             fi
             git commit -q -m "Delivery daily $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            git push -q origin deliv
+            # Five writers share this branch, so a plain push can lose the race: on 1 Jan the
+            # 21:15 run built correctly, committed, and then died on
+            # "! [rejected] deliv -> deliv (fetch first)" - the work existed and nothing
+            # published it. So retry the PUSH only: fetch, rebase this run's own commit onto
+            # the new tip, push again. No git add after the fetch (a -A once carried another
+            # writer's files into this job's commit), and no repeat of the fetch or the build
+            # above - a retry costs one rebase, not another session.
+            pushed=0
+            for attempt in 1 2 3 4 5; do
+              git fetch -q origin deliv || true
+              if ! git rebase -q origin/deliv; then
+                git rebase --abort || true
+                echo "REFUSING: could not rebase this run's commit onto origin/deliv; not forcing"
+                exit 1
+              fi
+              if git push -q origin deliv; then
+                echo "pushed on attempt $attempt"
+                pushed=1
+                break
+              fi
+              echo "push rejected on attempt $attempt of 5; branch state follows"
+              git log --oneline -3
+              git status --short --branch | head -5
+              sleep $((attempt * 10))
+            done
+            if [ "$pushed" != 1 ]; then
+              echo "COULD NOT PUSH after 5 attempts: this run's commit is committed in /tmp/dwt but is not on the deliv branch"
+              git log --oneline origin/deliv -3
+              exit 1
+            fi
           fi
       - name: Indicator snapshot and scan replay, from the same daily series
         # The only two end-of-day files nothing else regenerates. Both are built
